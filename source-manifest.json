@@ -38,7 +38,7 @@
     },
     "CHANGELOG.md": {
       "executable": false,
-      "sha256": "0daf15f0413e803db792f33bbeefa300eb7b215a7003c266bdb75054b14ceef2"
+      "sha256": "c9cbbec221718df09cc1258c78b66a7d9c9a3d735a6de7abdb90f850e7a6cd83"
     },
     "CONTRIBUTING.md": {
       "executable": false,
@@ -214,7 +214,7 @@
     },
     "docs/source-licenses.md": {
       "executable": false,
-      "sha256": "e432bc06f7be1f87e36f7705a86096ad080d06dee2886d90c2f386e30b9e96a0"
+      "sha256": "187890d8e52d053f5920a0be781b3046db8ba462dc5acd8d3b6587359f152422"
     },
     "docs/statistical-methods.md": {
       "executable": false,
@@ -1038,7 +1038,7 @@
     },
     "src/biomedmcp/offline-qualification.json": {
       "executable": false,
-      "sha256": "3e7a645f5ee0c443989a52d1998d1e8c7dcd0a7e0ed59f861ea831ea6c137ce8"
+      "sha256": "bb6077d5c260fea31558cd54c62b035f41b8a0fb1f2675eb054daad1bcbba556"
     },
     "src/biomedmcp/output_contracts.py": {
       "executable": false,
@@ -1102,7 +1102,7 @@
     },
     "src/biomedmcp/source_licenses.json": {
       "executable": false,
-      "sha256": "9d6889c299d8f81363afd5bb0abafd43228b74fec0da2b715ea49bccabe8709c"
+      "sha256": "c552dc9a09ef9fc2359a31d42e669fa4478b17c480791ee8c0317c500d17d2c5"
     },
     "src/biomedmcp/source_licensing.py": {
       "executable": false,
@@ -1943,5 +1943,5 @@
   },
   "format": 1,
   "publication_ready": true,
-  "tree_sha256": "187600b217c79ad23af7a14f933456ac35beb2d81dc690912291ba36af1d93f1"
+  "tree_sha256": "3cb8191300f67fcd2e042280d60ff4aeae5e9d81ebc645dde4e8af20c9b35084"
 }

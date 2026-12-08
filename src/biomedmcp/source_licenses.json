@@ -703,7 +703,7 @@
       "release_status": "eligible",
       "license": "LicenseRef-WHO",
       "evidence": [
-        "https://www.who.int/about/policies/terms-of-use"
+        "https://www.who.int/about/policies/copyright-notice"
       ],
       "scope": "Current implemented API and returned data",
       "reason": "Enabled for bounded research extracts in the declared free service with WHO source URLs and acknowledgment. Commercial use and substantial reproduction require written authorization; this activation does not permit either.",
@@ -716,7 +716,7 @@
       "release_status": "eligible",
       "license": "LicenseRef-WHO",
       "evidence": [
-        "https://www.who.int/about/policies/terms-of-use"
+        "https://www.who.int/about/policies/copyright-notice"
       ],
       "scope": "Current implemented API and returned data",
       "reason": "Enabled for bounded research extracts in the declared free service with WHO source URLs and acknowledgment. Commercial use and substantial reproduction require written authorization; this activation does not permit either.",
