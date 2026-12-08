@@ -1,12 +1,12 @@
 # Release notes
 
-## Unreleased
-
 ## 0.2.10
 
+Versions 0.2.7 to 0.2.9 were not published; this entry covers all changes since 0.2.6.
+
+- Point WHO permission evidence to the current official copyright notice; source eligibility and use restrictions are unchanged.
 - Clarify that anonymous quota snapshots follow the current outbound network; rotating connector networks can show different remaining allowances.
 - Allow Europe PMC search up to 45 seconds within the existing provider/request deadlines; other HTTP routes retain their 30-second allowance. Provider timeouts and failures remain explicit.
-
 - Send Europe PMC sorting separately from Boolean predicates and reject provider rows that contradict requested preprint, open-access or date filters.
 - Fall back to NCBI PMC after an unconstrained Europe PMC full-text timeout, preserving article identity and explicit source restrictions.
 - Accept and preserve Ensembl species-inventory taxonomy IDs reported as canonical decimal strings, while retaining strict validation of release numbers and measurements.
@@ -14,12 +14,10 @@
 - Compact dossier evidence before the final envelope limit, retain useful field excerpts and provide record follow-ups with complete acquired evidence recovery.
 - Reduce gene candidate transcript payloads and rank exact aliases ahead of broad matches without auto-resolving ambiguous identity.
 - Clarify conditional gnomAD identity routes, biologic approval coverage and pathway text-match strength.
-
 - Preserve Uvicorn access-log fields during credential redaction so request logging does not raise formatter errors.
 - Refresh the GTEx provider contract, preserve current tissue ontology codes, and honor tissue selection for provider median expression.
 - Clarify variant evidence sections versus source IDs and which literature filters Europe PMC supports.
 - Update the pinned BusyBox packages and retain the reviewed, time-limited SQLite CLI applicability exception.
-
 - Rename the product display name to Ubi BioMed in MCP initialization, sign-in pages and the CLI OAuth client. Package, command and endpoint names are unchanged.
 - Return compact `build_dossier` sections. Values repeated in every row of a list move to one `shared` object (`view: "factored_rows"`); rebuild a row by deep-merging `shared` with it. Sections above 9,000 bytes keep a leading window of rows, report the withheld counts and add a `get_record` or `get_variant_evidence` follow-up in `next_actions` that returns the complete section. Withheld rows are not absence.
 - Hosted servers no longer serve the bundled synthetic study. They list `analyze_study` only when an installed manifest enables a non-synthetic release; batches and the study source apply the same rule. Local profiles keep the demo.
