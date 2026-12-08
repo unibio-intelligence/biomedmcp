@@ -21,6 +21,12 @@ COMPOSED_TIMEOUT = 120
 
 
 async def finalize(service, result, *, scope, operation, arguments):
+    from .dossier_view import compact_dossier, strip_empty_filters
+
+    # The query echo repeats only filters the caller or service actually set.
+    strip_empty_filters(result.query)
+    if operation == "build_dossier":
+        compact_dossier(result, ADAPTERS[operation].validate_python(arguments).model_dump(exclude_none=True))
     actions = [validated_action(action) for action in result.next_actions]
     for action in actions:
         try:
@@ -41,10 +47,14 @@ async def finalize(service, result, *, scope, operation, arguments):
         result, store=getattr(service, "evidence", None), scope=scope, operation=operation
     )
     # Revalidate mutated output, including its response byte budget.
-    from .contracts import ResearchResult
+    from .contracts import ResearchResult, defer_dossier_budget
 
-    bounded = ResearchResult.model_validate(result.model_dump(mode="json"))
-    return attach_receipt(bounded, operation, arguments)
+    budget_token = defer_dossier_budget.set(False)
+    try:
+        bounded = ResearchResult.model_validate(result.model_dump(mode="json"))
+        return attach_receipt(bounded, operation, arguments)
+    finally:
+        defer_dossier_budget.reset(budget_token)
 
 
 async def prepare(service, operation, arguments, *, scope):
@@ -90,6 +100,9 @@ async def _bounded_execute(service, operation, arguments, *, scope):
     )
     deadline = time.monotonic() + budget
     token = operation_deadline.set(deadline)
+    from .contracts import defer_dossier_budget
+
+    budget_token = defer_dossier_budget.set(operation == "build_dossier")
     try:
         async with asyncio.timeout_at(deadline):
             return await _execute(service, operation, arguments, scope=scope)
@@ -100,6 +113,7 @@ async def _bounded_execute(service, operation, arguments, *, scope):
             retryable=True,
         ) from None
     finally:
+        defer_dossier_budget.reset(budget_token)
         operation_deadline.reset(token)
 
 
@@ -122,9 +136,14 @@ async def _execute(service, operation, arguments, *, scope):
         return public_capabilities(await service.capabilities(source=utility.source, entity=utility.entity))
     if operation == "run_batch":
         prepared = []
+        from .public_catalog import exposed_tools
+
+        exposed = exposed_tools()
         # Every request is validated before any provider is contacted.
         for index, request in enumerate(utility.calls):
             try:
+                if request.operation not in exposed:
+                    raise invalid_parameters()
                 prepared.append(await prepare(service, request.operation, request.arguments, scope=scope))
             except ResearchError as exc:
                 for field in exc.details:

@@ -397,7 +397,16 @@ def project_species(value):
         row = {key: record[key] for key in ("name", "assembly")}
         for key in ("taxon_id", "release"):
             if key in record:
-                row[key] = _positive(record[key])
+                value = record[key]
+                if key == "taxon_id" and isinstance(value, str):
+                    # The live species inventory reports canonical decimal
+                    # taxonomy IDs as strings. Preserve their source form;
+                    # measurements and release numbers remain strict integers.
+                    if not re.fullmatch(r"[1-9][0-9]{0,15}", value):
+                        invalid_shape()
+                    row[key] = value
+                else:
+                    row[key] = _positive(value)
         if "division" in record:
             row["division"] = _text(record["division"])
         rows.append(row)

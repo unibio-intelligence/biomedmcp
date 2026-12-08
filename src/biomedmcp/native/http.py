@@ -49,7 +49,16 @@ class ProviderHTTP:
                 and os.getenv("OPENALEX_API_KEY")
             ):
                 headers = {**(headers or {}), "Authorization": "Bearer " + os.environ["OPENALEX_API_KEY"]}
-            async with httpx.AsyncClient() as client:
+            # Europe PMC search can return valid filtered pages after the
+            # ordinary 30-second HTTP budget. Keep its allowance below the
+            # existing 50-second provider budget; parent deadlines still clamp
+            # the request, and other routes retain their ordinary timeout.
+            client_options = {"timeout": 45} if (
+                method == "GET"
+                and parsed.netloc == "www.ebi.ac.uk"
+                and parsed.path == "/europepmc/webservices/rest/search"
+            ) else {}
+            async with httpx.AsyncClient(**client_options) as client:
                 response = await client.request(method, url, params=params, json=body, headers=headers)
                 response.raise_for_status()
                 if response_meta and response.status_code == 204:

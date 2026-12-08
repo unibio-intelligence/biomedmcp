@@ -212,7 +212,7 @@ def adapter_readme(package):
     lines = [
         "# " + name + " retained adapter",
         "",
-        "Examples use the public BioMedMCP tools and their typed JSON arguments.",
+        "Examples use the public Ubi BioMed tools and their typed JSON arguments.",
         "",
         "Connect to the biomedmcp server and use its tools. This package runs inside that server; it is not a separate MCP server.",
         "",

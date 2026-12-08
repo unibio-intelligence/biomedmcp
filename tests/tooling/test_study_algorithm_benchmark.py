@@ -2,6 +2,7 @@
 
 import json
 import runpy
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,39 @@ def test_offline_scaling_compares_actual_algorithms_and_preserves_reference_resu
         assert [row["n"] for row in rows] == [16, 32]
         assert rows[-1]["growth_from_previous"]["current"]["size_ratio"] == 2
         assert all(len(row[mode]["milliseconds"]) == 1 for row in rows for mode in ["reviewed", "current"])
+    json.dumps(report, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        subprocess.CalledProcessError(1, ["/usr/sbin/sysctl", "-n", "hw.model"]),
+        subprocess.TimeoutExpired(["/usr/sbin/sysctl", "-n", "hw.model"], 5),
+        FileNotFoundError("sysctl unavailable"),
+    ],
+)
+def test_unavailable_hardware_metadata_preserves_benchmark_results(benchmark, monkeypatch, error):
+    monkeypatch.setattr(benchmark["platform"], "system", lambda: "Darwin")
+    monkeypatch.setattr(benchmark["platform"], "platform", lambda: "test-platform")
+    monkeypatch.setattr(benchmark["platform"], "processor", lambda: "test-processor")
+    probes = []
+
+    def probe(command, **kwargs):
+        probes.append(command[-1])
+        assert kwargs == {"capture_output": True, "text": True, "timeout": 5, "check": True}
+        if command[-1] == "hw.model":
+            raise error
+        return subprocess.CompletedProcess(command, 0, stdout=" available\n")
+
+    monkeypatch.setattr(benchmark["subprocess"], "run", probe)
+    report = benchmark["benchmark"](BASELINE, sizes=[16, 32], repeats=1)
+    hardware = report["hardware"]
+    assert "hw.model" not in hardware
+    assert hardware["unavailable"] == {"hw.model": type(error).__name__}
+    assert hardware["machdep.cpu.brand_string"] == hardware["hw.memsize"] == "available"
+    assert probes == ["hw.model", "machdep.cpu.brand_string", "hw.memsize"]
+    assert report["validation"]["fixed_logrank_cases"] == 11
+    assert [row["n"] for row in report["logrank"]] == [16, 32]
     json.dumps(report, allow_nan=False)
 
 

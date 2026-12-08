@@ -127,7 +127,7 @@ async def test_public_search_get_schema_and_receipts_share_the_verified_metadata
     monkeypatch.setenv("UBI_PROFILE", "local")
     async with Client(create_server(service=ResearchService())) as client:
         caps = (await client.call_tool_mcp("get_capabilities", {"source": "study"})).structured_content
-        schema = caps["record_schemas"]["study_metadata"]
+        schema = json.loads((await client.read_resource(caps["record_schema_resources"]["study_metadata"]))[0].text)
         jsonschema.Draft202012Validator.check_schema(schema)
         found = await client.call_tool_mcp("search_records", {"entity": "study", "query": "ubi_synthetic"})
         assert not found.is_error

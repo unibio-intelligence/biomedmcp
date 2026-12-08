@@ -71,12 +71,13 @@ async def test_trial_sections_share_one_retained_client_and_preserve_outcomes():
 
 
 async def test_monarch_disease_relation_keeps_direction_and_curie():
+    from test_monarch_responses import DiseaseAdapters
     http = HTTP({"items": [{"id": "synthetic", "subject": "HGNC:1", "object": "MONDO:0001",
                            "subject_category": "biolink:Gene", "object_category": "biolink:Disease",
                            "category": "biolink:CorrelatedGeneToDiseaseAssociation",
                            "predicate": "biolink:gene_associated_with_condition"}],
                  "total": 1, "limit": 25, "offset": 0})
-    result = await ResearchService(http=http).get(
+    result = await ResearchService(adapters=DiseaseAdapters(), http=http).get(
         GetRequest(entity="disease", id="MONDO:0001", sections=["genes"]), scope="alice"
     )
     assert result.sections["genes"].data["records"][0]["subject"] == "HGNC:1"

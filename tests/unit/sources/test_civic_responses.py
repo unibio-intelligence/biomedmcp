@@ -361,7 +361,7 @@ async def test_signed_civic_cursor_rejects_replay_before_any_provider_io(civic_m
             {"_id": "KTUFNOKKBVMGRW-UHFFFAOYSA-N", "chebi": {"name": "imatinib"}},
             "imatinib",
         ),
-        ("disease", "MONDO:0005105", {"_id": "MONDO:0005105", "mondo": {"label": "melanoma"}}, "melanoma"),
+        ("disease", "MONDO:0005105", {"_id": "MONDO:0005105", "mondo": {"mondo": "MONDO:0005105", "label": "melanoma"}}, "melanoma"),
     ],
 )
 async def test_drug_and_disease_ids_are_qualified_once_before_name_queries(

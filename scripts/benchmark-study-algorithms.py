@@ -101,10 +101,15 @@ def hardware():
         result["cpu_affinity"] = sorted(os.sched_getaffinity(0))
     if platform.system() == "Darwin":
         for name in ["hw.model", "machdep.cpu.brand_string", "hw.memsize"]:
-            value = subprocess.run(
-                ["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True, timeout=5, check=True
-            ).stdout.strip()
-            result[name] = value
+            try:
+                value = subprocess.run(
+                    ["/usr/sbin/sysctl", "-n", name], capture_output=True, text=True, timeout=5, check=True
+                ).stdout.strip()
+            except (OSError, subprocess.SubprocessError) as error:
+                # Optional host metadata can be restricted in a sandbox.
+                result.setdefault("unavailable", {})[name] = type(error).__name__
+            else:
+                result[name] = value
     for name in ["cpu.max", "memory.max"]:
         path = Path("/sys/fs/cgroup") / name
         if path.is_file():

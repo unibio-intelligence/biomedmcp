@@ -158,7 +158,7 @@ class UnifiedGTExTools:
                 return expression_window(
                     await self._gene_window(
                         lambda **window: self.client.get_median_gene_expression(
-                            gencode_id, dataset_id, **window
+                            gencode_id, dataset_id, tissue_id=tissue_id, **window
                         ),
                         gencode_id=gencode_id,
                         dataset_id=dataset_id,

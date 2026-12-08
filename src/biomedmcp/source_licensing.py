@@ -176,7 +176,7 @@ def notice(source, *, version=None, retrieved_at=None):
         return None
     message = f"Source: {source}; data/API license: {row['license']}; terms: {row['evidence'][0]}."
     if row.get("activation_basis") == "owner_default_allow":
-        message += " Enabled by owner policy; exact content rights remain unresolved or conditional. Preserve upstream use limitations."
+        message += " Enabled under owner policy for research use; reuse is conditional on the provider terms linked above (license review: get_capabilities(source=...))."
     if row["license"] in {"CC-BY-SA-3.0", "CC-BY-SA-4.0", "ODbL-1.0"}:
         message += " Preserve attribution and this upstream data license; share-alike obligations apply to qualifying adaptations/databases, separately from Apache-2.0 code."
     if source in {"orcid", "who", "who-ivd", "ols", "mychem", "mydisease"}:

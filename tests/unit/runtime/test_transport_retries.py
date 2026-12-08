@@ -525,3 +525,48 @@ async def test_expired_parent_deadline_and_zero_http_budget_make_no_provider_att
             await client.get("https://mygene.info/v3/query")
         assert caught.value.code == "operation_timeout"
     assert admissions == [] and pool.requests == []
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("https://www.ebi.ac.uk/europepmc/webservices/rest/search", 45),
+    ("https://www.ebi.ac.uk/europepmc/webservices/rest/PMC123/fullTextXML", 30),
+    ("https://mygene.info/v3/query", 30),
+])
+async def test_native_http_timeout_is_scoped_to_epmc_search(retry_boundary, url, expected):
+    public, _ = retry_boundary
+    pool = public.pool = Pool([200])
+    await ProviderHTTP().get(url)
+    assert pool.requests[0].extensions["timeout"]["read"] == pytest.approx(expected, abs=0.05)
+
+
+@pytest.mark.parametrize("parent_budget", [None, 0.15])
+async def test_slow_epmc_page_can_use_extra_http_time_but_not_parent_deadline(
+    retry_boundary, monkeypatch, parent_budget
+):
+    public, _ = retry_boundary
+    original_client = transport.AsyncClient
+
+    def scaled_client(*args, **kwargs):
+        # Exercise the real transport cancellation in milliseconds, rather
+        # than spending 30 seconds on a synthetic delayed response.
+        kwargs["timeout"] /= 100
+        return original_client(*args, **kwargs)
+
+    class SlowPool(Pool):
+        async def handle_async_request(self, request):
+            await asyncio.sleep(0.35)
+            return await super().handle_async_request(request)
+
+    public.pool = SlowPool([200])
+    monkeypatch.setattr(transport, "AsyncClient", scaled_client)
+    token = operation_deadline.set(time.monotonic() + parent_budget if parent_budget else None)
+    try:
+        call = ProviderHTTP().get("https://www.ebi.ac.uk/europepmc/webservices/rest/search")
+        if parent_budget:
+            with pytest.raises(ResearchError) as caught:
+                await call
+            assert caught.value.code == "operation_timeout"
+        else:
+            assert await call == {"records": [{"id": "confirmed"}]}
+    finally:
+        operation_deadline.reset(token)

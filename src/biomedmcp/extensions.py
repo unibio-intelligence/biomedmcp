@@ -260,6 +260,11 @@ class ExtendedSources:
             os.getenv(k) for k in ("EPO_OPS_CONSUMER_KEY", "EPO_OPS_CONSUMER_SECRET")
         ):
             return False, "EPO OPS credentials and qualified account terms are required."
+        if source == "study":
+            from .studies import public_study_release_configured
+
+            if not public_study_release_configured():
+                return False, "No checksummed non-synthetic public study release is installed."
         if source == "study" and not (
             self._studies
             if self._studies is not None

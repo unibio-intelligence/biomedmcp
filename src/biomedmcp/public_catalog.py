@@ -24,8 +24,23 @@ from .contracts import (
 from .domain import SEARCH_FILTERS, WORKFLOWS
 from .examples import description as example_description
 from .extensions import StudyRequest
-from .native.catalog import ADVANCED, RECORD_OWNER, RELATIONS, SEARCH_SOURCES, SECTION_DEPENDENCIES, SECTIONS
+from .native.catalog import ADVANCED, RECORD_OWNER, RELATIONS, SEARCH_SOURCES, SECTION_DEPENDENCIES
+from .native.catalog import SECTIONS as NATIVE_SECTIONS
 from .pagination import MAX_PROVIDER_PAGE
+from .source_licensing import availability as license_availability
+
+
+def released(source):
+    """Static source license policy; unreleased owners are not advertised."""
+    return license_availability(source)[0]
+
+
+# Advertise only sections whose owning source is released under the source
+# license policy. Runtime gates still reject unreleased owners independently.
+SECTIONS = {
+    kind: {section: owner for section, owner in sections.items() if released(owner)}
+    for kind, sections in NATIVE_SECTIONS.items()
+}
 
 SEARCH_TASKS = {"article": "search_literature", "trial": "search_trials"}
 GET_TASKS = {"variant": "get_variant_evidence"}
@@ -64,6 +79,13 @@ def fields_model(name, origin, names):
 
 
 LiteratureFilters = fields_model("LiteratureFilters", SearchFilters, SEARCH_FILTERS["article"])
+for name, description in {
+    "source": "Literature source. Use europepmc or all for no_preprints/open_access; PubMed does not support those filters.",
+    "no_preprints": "Exclude preprints using Europe PMC. Set source=europepmc or all; omit for PubMed.",
+    "open_access": "Filter open-access status using Europe PMC. Set source=europepmc or all; omit for PubMed.",
+}.items():
+    LiteratureFilters.model_fields[name].description = description
+LiteratureFilters.model_rebuild(force=True)
 TrialFilters = fields_model("TrialFilters", SearchFilters, SEARCH_FILTERS["trial"])
 ordinary_kinds = tuple(k for k, sources in SEARCH_SOURCES.items() if sources and k not in SEARCH_TASKS)
 ordinary_fields = set().union(*(SEARCH_FILTERS[k] for k in ordinary_kinds))
@@ -123,7 +145,7 @@ RecordSearch.model_config["json_schema_extra"] = {
 
 class ExpressionParameters(StrictModel):
     tissue_id: str | None = Field(
-        default=None, max_length=128, description="GTEx tissue, e.g. Liver; required for gene_tissue."
+        default=None, max_length=128, description="GTEx tissue, e.g. Liver. Filters gene_median; required for gene_tissue (individual reported values)."
     )
     query_type: Literal["gene_median", "gene_tissue"] = "gene_median"
     limit: int = Field(default=10, ge=1, le=100)
@@ -206,7 +228,7 @@ class RecordGet(StrictModel):
         description="Empty returns the base record; get_capabilities(entity=...) lists sections.",
     )
     sources: list[str] = Field(
-        default_factory=list, max_length=12, description="Restrict lookups to these source IDs."
+        default_factory=list, max_length=12, description="Usually omit: sections select their providers. Explicit source IDs also constrain identity dependencies; section names are not source IDs."
     )
     species: int = Field(default=9606, gt=0, description="NCBI taxon ID; 9606 is human.")
     source_versions: dict[str, str] = Field(
@@ -273,10 +295,12 @@ class VariantEvidence(StrictModel):
         default=None, description="Genome build for coordinate IDs."
     )
     sections: list[Literal[variant_sections]] = Field(
-        default_factory=lambda: ["clinvar", "population", "civic"], max_length=12
+        default_factory=lambda: ["clinvar", "population", "civic"], max_length=12,
+        description="Evidence sections, not source IDs. ClinVar: clinvar; gnomAD: population; CIViC: civic."
     )
     sources: list[str] = Field(
-        default_factory=list, max_length=12, description="Restrict lookups to these source IDs."
+        default_factory=list, max_length=12,
+        description="Usually omit; sections select providers and identity dependencies. If restricting: clinvar uses ncbi (not clinvar), population uses gnomad, civic uses civic; dependencies may also be required."
     )
     section_parameters: VariantParameters = Field(
         default_factory=VariantParameters, description="Options keyed by requested section."
@@ -337,7 +361,7 @@ class ResearchWorkflow(WorkflowRequest):
 
 
 class PublicSource(SourceRequest):
-    source: Literal[tuple(k for k in ADVANCED if k != "study")]
+    source: Literal[tuple(k for k in ADVANCED if k != "study" and released(k))]
 
 
 MODELS = {
@@ -369,12 +393,12 @@ TITLES = {
     "query_source": "Query source directly",
 }
 BASE_DESCRIPTIONS = {
-    "search_records": "Search genes, proteins, drugs, diseases, phenotypes, pathways, variants, pharmacogenomics, GWAS, diagnostics, adverse events, studies, patents or authors by text; returns IDs for get_record (variants: get_variant_evidence). Papers: search_literature. Trials: search_trials. Patent search is chemistry-linked (SureChEMBL); assignee/inventor/CPC search is query_source(source=patents).",
+    "search_records": "Search genes, proteins, drugs, diseases, phenotypes, pathways, variants, pharmacogenomics, GWAS, diagnostics, adverse events, studies, patents or authors by text; returns IDs for get_record (variants: get_variant_evidence). Papers: search_literature. Trials: search_trials. Patent search is chemistry-linked (SureChEMBL).",
     "get_record": "Fetch one record by ID with optional evidence sections, e.g. gene expression/eqtl/diseases/druggability, drug label/safety, article fulltext, trial eligibility, protein domains/structures. Variants: get_variant_evidence. List an entity's sections with get_capabilities(entity=...).",
-    "search_literature": "Search papers across PubMed, Europe PMC, PubTator and LitSense with date, author, journal, article-type and open-access filters. Deduplicates across sources and reports each source's outcome. Read abstracts or full text with get_record(entity=article).",
-    "search_trials": "Search clinical trials (ClinicalTrials.gov, NCI) by condition, intervention, phase and recruitment status. Read arms, eligibility or outcomes with get_record(entity=trial). Does not assess an individual's eligibility.",
-    "get_variant_evidence": "Get evidence for one variant (rsID, gene + protein change, HGVS or chr:pos:ref:alt). Defaults: ClinVar, gnomAD population, CIViC; add predictions (AlphaMissense), eve, cosmic, oncokb, hotspots, gwas or cbioportal. Ambiguous assembly or transcript is reported, not guessed; predictions keep source and uncertainty.",
-    "analyze_study": "Analyze an installed public cancer genomics study: gene_profile, mutation_cohort, survival, compare, co_occurrence, filter_cohort, top_mutated. List installed studies with get_capabilities(source=study); ubi_synthetic is invented demo data. Report sample denominators and exclusions. Private data analysis uses the Ubi platform.",
+    "search_literature": "Search papers across PubMed, Europe PMC, PubTator and LitSense with date, author, journal and article-type filters. no_preprints/open_access require filters.source=europepmc or all; omit them for PubMed. Deduplicates across sources and reports each source's outcome. Read abstracts or full text with get_record(entity=article).",
+    "search_trials": "Search clinical trials (ClinicalTrials.gov; NCI where configured) by condition, intervention, phase and recruitment status. Read arms, eligibility or outcomes with get_record(entity=trial). Does not assess an individual's eligibility.",
+    "get_variant_evidence": "Get evidence for one variant (rsID, gene + protein change, HGVS or chr:pos:ref:alt). Defaults: ClinVar, gnomAD population, CIViC. Population supports direct GRCh38 SNVs; other IDs need MyVariant mapping, which may be unreleased. Usually omit sources; select sections=['clinvar'] for ClinVar alone (its source ID is ncbi, not clinvar). Add predictions (AlphaMissense), eve, hotspots, gwas or cbioportal. Ambiguous assembly or transcript is reported, not guessed; predictions keep source and uncertainty.",
+    "analyze_study": "Analyze an installed public cancer genomics study: gene_profile, mutation_cohort, survival, compare, co_occurrence, filter_cohort, top_mutated. List installed studies with get_capabilities(source=study); ubi_synthetic is invented demo data. Report sample denominators and exclusions.",
     "resolve_entity": "Map a name, alias or ambiguous identifier to exact species-qualified IDs before joining evidence. Returns candidates when ambiguous; a provider match score alone is not identity. Skip when you already hold an exact ID.",
     "find_related": "List records linked to one record. gene/drug/disease: articles, trials. variant: articles, structure. article: citations, references, recommendations, authors, entities. author: articles. Record attributes are get_record sections, not relations.",
     "build_dossier": "Build a multi-section dossier in one call: verified identity, default record sections and top related papers, with citations and per-source outcomes. Workflows: target_dossier, model_input_bundle (gene), drug_review, disease_landscape, pathway_review, variant_dossier, negative_evidence (bounded literature check; never proves absence). Add sections with get_record.",
@@ -382,6 +406,34 @@ BASE_DESCRIPTIONS = {
 }
 
 DESCRIPTIONS = {name: example_description(text, name) for name, text in BASE_DESCRIPTIONS.items()}
+
+
+def exposed_tools():
+    """Public scientific tools this deployment serves.
+
+    analyze_study is offered only where a study release can answer it: always
+    in local development (bundled synthetic demo), and in hosted mode only when
+    a non-synthetic release is installed. Execution enforces the same rule
+    through the study source availability gate.
+    """
+    from .studies import public_study_release_configured
+
+    hidden = set() if public_study_release_configured() else {"analyze_study"}
+    return tuple(name for name in MODELS if name not in hidden)
+
+
+def routing_text(tools=None):
+    tools = set(tools or exposed_tools())
+    parts = ["Papers: search_literature.", "Trials: search_trials.", "Variants: get_variant_evidence."]
+    if "analyze_study" in tools:
+        parts.append("Installed studies: analyze_study.")
+    parts += [
+        "Other records: search_records, then get_record.",
+        "Linked records: find_related.",
+        "Multi-section summaries: build_dossier.",
+        "Source-specific operations only: query_source.",
+    ]
+    return " ".join(parts)
 
 
 def schema(operation):
@@ -504,7 +556,7 @@ def operation_map():
                 }
             )
     for kind, source in RECORD_OWNER.items():
-        for section, owner in {"record": source, **SECTIONS[kind]}.items():
+        for section, owner in {"record": source, **NATIVE_SECTIONS[kind]}.items():
             rows.append(
                 {
                     "primitive": f"get/{kind}/{section}",
@@ -560,38 +612,46 @@ def operation_map():
     return rows
 
 
+SCHEMA_RESOURCE = "biomedmcp://schemas/records/"
+
+
 def public_capabilities(value):
     value = deepcopy(value)
     value["schema_version"] = "1.0"
     if "canonical_routes" in value:
         value["canonical_routes"] = [canonical_action(route) for route in value["canonical_routes"]]
+    exposed = exposed_tools()
     if value.get("source") == "study":
-        from .study_derivations import DERIVED_RECORDS
-        from .study_metadata import StudyMetadataRecord
-        from .study_records import StudyMeasurementRecord, StudyMutationProfileRecord
-
-        value["record_schemas"] = {
-            "study_metadata": StudyMetadataRecord.model_json_schema(),
-            "study_measurements": StudyMeasurementRecord.model_json_schema(),
-            "study_mutation_profile": StudyMutationProfileRecord.model_json_schema(),
-            "study_derived": DERIVED_RECORDS.json_schema(),
+        # Large field schemas are served as resources, not inlined in context.
+        value["record_schema_resources"] = {
+            "study_metadata": SCHEMA_RESOURCE + "study",
+            "study_measurements": SCHEMA_RESOURCE + "study",
+            "study_mutation_profile": SCHEMA_RESOURCE + "study",
+            "study_derived": SCHEMA_RESOURCE + "study_derived",
         }
         value["operations"] = []
-        value["canonical_routes"].append({"tool": "analyze_study", "analyses": list(STUDY_ANALYSES)})
+        if "analyze_study" in exposed:
+            value.setdefault("canonical_routes", []).append(
+                {"tool": "analyze_study", "analyses": list(STUDY_ANALYSES)}
+            )
+        else:
+            value["canonical_routes"] = [
+                route for route in value.get("canonical_routes", []) if route.get("tool") != "analyze_study"
+            ]
     if value.get("source") == "gnomad":
-        from .native.gnomad import VariantPopulationRecord
-
-        value["record_schemas"] = {"variant_population": VariantPopulationRecord.model_json_schema()}
+        value["identity_coverage"] = (
+            "Configured gnomAD supports direct GRCh38 SNV coordinates with assembly=grch38. "
+            "Other identifiers, including gene/protein changes, need a MyVariant mapping that may be unreleased. "
+            "A configured provider does not imply every identifier route is available."
+        )
+        value["record_schema_resources"] = {"variant_population": SCHEMA_RESOURCE + "variant"}
         value["record_validation"] = (
             "The field schema describes population records. Production validators also enforce allele identity, frequency arithmetic, missingness, source-input hashes, input pointers and outcomes. Bounded views can omit ancestry rows; recover the acquired snapshot using its evidence resources."
         )
     if value.get("source") == "gtex":
-        from .expression_records import EXPRESSION_RECORDS
-        from .qtl_records import PUBLIC_QTL_RECORDS
-
-        value["record_schemas"] = {
-            "expression": EXPRESSION_RECORDS.json_schema(),
-            "qtl": PUBLIC_QTL_RECORDS.json_schema(),
+        value["record_schema_resources"] = {
+            "expression": SCHEMA_RESOURCE + "expression",
+            "qtl": SCHEMA_RESOURCE + "qtl",
         }
         value["record_validation"] = (
             "Gene median/tissue expression and five public QTL assertions have separate field schemas. QTL covers single-tissue eQTL/sQTL, eQTL MetaSoft and dynamic eQTL/sQTL gene sections. Production validators enforce qualified gene/allele/release, prefilter source hashes/page/row pointers, paired counts and retained dynamic sQTL gene/intron inputs. A dynamic release is labeled acquisition scope when absent from its source row. MetaSoft posterior and p-values remain distinct. Record and paired-value counts do not establish unique participants or missing measurements. Bounded arrays can be recovered through acquired evidence resources; preserve alignment within one snapshot."
@@ -608,6 +668,12 @@ def public_capabilities(value):
         value["scientific_interpretation"] = (
             "Search returns individual Pathway text matches with forced human/type filters and scoped continuation. Gene memberships use resolved symbols and explicit species through the UniProt mapping resource. Pathway events include subpathways and reactions; the genes section retains physical participants/reference entities, not an inferred gene list or pairwise interactions. Disease pathways are literal annotation text matches, not verified ontology/mechanistic associations. Diagrams return layout JSON or checked external image locators; current URLs are mutable, SVG remains untrusted, and omitted JSON fields use acquired evidence recovery. See docs/reactome-contracts.md."
         )
+    if isinstance(value.get("sections"), dict) and value.get("entity") in SECTIONS:
+        # Entity discovery lists the same released sections as the schemas.
+        advertised = set(SECTIONS[value["entity"]])
+        for key in ("sections", "section_dependencies", "section_guidance", "section_source_choices"):
+            if isinstance(value.get(key), dict):
+                value[key] = {name: item for name, item in value[key].items() if name in advertised}
     if "workflows" in value:
         value["workflows"] = list(workflow_names)
     if "schemas" in value:
@@ -618,8 +684,6 @@ def public_capabilities(value):
         if kind in RECORD_OWNER:
             names.add(GET_TASKS.get(kind, "get_record"))
         value["schemas"] = {name: schema(name) for name in sorted(names)}
-    value["routing"] = (
-        "Papers: search_literature. Trials: search_trials. Variants: get_variant_evidence. Installed studies: analyze_study. Other records: search_records, then get_record. Linked records: find_related. Multi-section summaries: build_dossier. Source-specific operations only: query_source."
-    )
-    value["tools"] = [{"name": name, "description": DESCRIPTIONS[name]} for name in MODELS]
+    value["routing"] = routing_text(exposed)
+    value["tools"] = [{"name": name, "description": DESCRIPTIONS[name]} for name in exposed]
     return value

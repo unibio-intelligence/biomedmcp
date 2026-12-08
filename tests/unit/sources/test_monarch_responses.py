@@ -4,9 +4,18 @@ from copy import deepcopy
 
 import pytest
 from native_helpers import HTTP
+from test_research_contracts import Adapters
 
 from biomedmcp.contracts import GetRequest
 from biomedmcp.domain import ResearchService
+
+
+class DiseaseAdapters(Adapters):
+    async def call(self, source, operation, params):
+        if source == "mydisease" and operation == "get_disease_by_id":
+            value = params["disease_id"]
+            return {"_id": value, "mondo": {"mondo": value, "label": "Synthetic disease", "is_obsolete": False}}
+        return await super().call(source, operation, params)
 
 
 def association(section="genes", **changes):
@@ -47,7 +56,7 @@ def association(section="genes", **changes):
 
 async def disease_result(payload, section="genes"):
     http = HTTP(payload)
-    value = await ResearchService(http=http).get(
+    value = await ResearchService(adapters=DiseaseAdapters(), http=http).get(
         GetRequest(entity="disease", id="MONDO:0005105", sections=[section]), scope="audit"
     )
     return value, http
@@ -154,7 +163,7 @@ async def test_old_monarch_cache_cannot_bypass_direct_identity_validation():
     )
     row = association("phenotypes")
     http = HTTP({"items": [row], "total": 1, "limit": 25, "offset": 0})
-    service = ResearchService(runtime=runtime, http=http)
+    service = ResearchService(adapters=DiseaseAdapters(), runtime=runtime, http=http)
     result = await service.get(request, scope="audit")
     assert len(http.calls) == 1
     assert result.sections["phenotypes"].data["records"] == [row]

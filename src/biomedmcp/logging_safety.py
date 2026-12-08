@@ -61,7 +61,16 @@ def install_log_redaction():
     def factory(*args, **kwargs):
         record = previous(*args, **kwargs)
         redact_value = redactor()
-        record.msg, record.args = _PUBLIC_EVIDENCE_GRANT.sub("[PUBLIC_EVIDENCE_GRANT]", redact_value(record.getMessage())), ()
+        def clean(value):
+            return _PUBLIC_EVIDENCE_GRANT.sub("[PUBLIC_EVIDENCE_GRANT]", redact_value(value))
+
+        # AccessFormatter unpacks five structured fields; keep their types and
+        # sanitize strings before both standard and access-specific formatting.
+        if record.name == "uvicorn.access" and isinstance(record.args, tuple) and len(record.args) == 5:
+            record.msg = clean(str(record.msg))
+            record.args = tuple(clean(value) if isinstance(value, str) else value for value in record.args)
+        else:
+            record.msg, record.args = clean(record.getMessage()), ()
         if record.exc_info:
             record.exc_text = _PUBLIC_EVIDENCE_GRANT.sub("[PUBLIC_EVIDENCE_GRANT]", redact_value("".join(traceback.format_exception(*record.exc_info))))
             record.exc_info = None

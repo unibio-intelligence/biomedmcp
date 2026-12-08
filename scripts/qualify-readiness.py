@@ -182,8 +182,8 @@ def main():
         [sys.executable, "-m", "pytest", "tests", "-q", "--junitxml", str(args.junit.resolve())],
         cwd=ROOT,
         # This is the total offline suite budget, not a provider/tool deadline.
-        # The expanded suite exceeds five minutes on native qualification hosts.
-        timeout=600,
+        # The expanded suite exceeds ten minutes on shared qualification hosts.
+        timeout=1200,
         check=True,
     )
     after = import_probe(specifications)

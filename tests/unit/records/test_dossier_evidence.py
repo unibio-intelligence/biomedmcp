@@ -74,7 +74,7 @@ async def test_dossier_retains_constituent_trials_and_scientific_status(monkeypa
                 )
             ),
         )
-    result = await service.research(workflow, "sentinel", scope="public")
+    result = await service.research(workflow, "MONDO:0000001" if workflow == "disease_landscape" else "sentinel", scope="public")
     section = result.sections["related_trials"]
     assert section.outcome == constituent.outcome
     assert section.data["records"] == constituent.records

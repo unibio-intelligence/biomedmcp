@@ -84,7 +84,7 @@ async def _execute(operation, params, *, url=None, login=False, state_dir=None):
                 raise ResearchError("invalid_parameters", "Hosted OAuth requires a credential-free HTTPS URL.")
             identity = f"https://{endpoint.netloc}/.well-known/biomedmcp-cli-client.json"
             auth = auth or BioMedOAuth(
-                client_name="BioMed MCP", client_id=identity, client_metadata_url=identity,
+                client_name="Ubi BioMed", client_id=identity, client_metadata_url=identity,
                 callback_host="127.0.0.1", callback_port=8765,
                 additional_client_metadata={"application_type": "native", "token_endpoint_auth_method": "none"},
             )

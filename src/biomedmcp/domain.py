@@ -1309,6 +1309,32 @@ class ResearchService:
                 await self.adapters.validate(source, operation, params)
         if _plan_only:
             return None
+        disease_proof = None
+        disease_identity = None
+        context = {}
+        if request.entity == Entity.disease:
+            identity_section, identity_proof = await self._disease_discovery(
+                request.id, scope=scope, context=context, freshness=request.freshness
+            )
+            if identity_section.outcome != "data" or identity_section.data.get("obsolete"):
+                if identity_section.outcome == "data":
+                    identity_section.outcome = "ambiguous"
+                    identity_section.warnings.append(
+                        "This disease identifier is obsolete. Consider IDs are alternatives, not automatic replacements; select an active identifier before retrieving associations."
+                    )
+                return ResearchResult(
+                    entity=request.entity, outcome=identity_section.outcome,
+                    sections={
+                        **{name: Section(outcome=identity_section.outcome, error=identity_section.error,
+                                         warnings=list(identity_section.warnings)) for name in owners},
+                        "identity": identity_section,
+                    },
+                    provenance=[identity_proof] if identity_proof else [],
+                    query=request.model_dump(mode="json"),
+                    next_actions=[{"tool": "get", "arguments": {"entity": "disease", "id": item}}
+                                  for item in (identity_section.data or {}).get("consider", [])[:5]],
+                )
+            disease_proof, disease_identity = identity_proof, identity_section.data
         civic = CivicContinuation(self.runtime)
         execution_request, civic_scanned = request, 0
         if "civic" in owners:
@@ -1325,7 +1351,6 @@ class ResearchService:
             execution_request = execution_request.model_copy(
                 update={"section_parameters": {**execution_request.section_parameters, "domains": params}}
             )
-        context = {}
         from .native.complexportal import Continuation as ComplexContinuation
 
         complex_continuation = ComplexContinuation(self.runtime)
@@ -1406,7 +1431,7 @@ class ResearchService:
                 and source == "europepmc"
                 and not request.sources
                 and result[0].error
-                and result[0].error.get("code") in {"source_unavailable", "source_not_found"}
+                and result[0].error.get("code") in {"source_unavailable", "source_not_found", "operation_timeout"}
             ):
                 original_code = result[0].error["code"]
                 fallback_dependencies = {"pubmed"} if article_id(request.id)[0] != "pmcid" else set()
@@ -1585,12 +1610,12 @@ class ResearchService:
             entity=request.entity,
             outcome=self._outcome(sections.values()),
             sections=sections,
-            provenance=[p for _, (_, p) in results if p],
+            provenance=[p for _, (_, p) in results if p] + ([disease_proof] if disease_proof else []),
             truncated=any(s.truncated for s in sections.values()),
             next_actions=actions,
             query={
                 **request.model_dump(mode="json"),
-                **({"qualified_identity": qualified} if qualified else {}),
+                **({"qualified_identity": qualified or disease_identity} if qualified or disease_identity else {}),
                 "provider_plan": {
                     n: {"source": s, "identity_dependencies": d} for n, (s, d) in owners.items()
                 },
@@ -1665,6 +1690,13 @@ class ResearchService:
             for row in result.records:
                 qualify_gene(row, species)
             exact = [row for row in result.records if gene_matches(row, query, species)]
+        elif entity == Entity.disease:
+            from .native.disease_identity import obsolete, preferred_label
+
+            exact = [r for r in result.records
+                     if not obsolete(r) and (preferred_label(r).casefold() == query.casefold()
+                                             or str(r.get("_id", "")).casefold() == query.casefold())]
+            result.records.sort(key=lambda r: (obsolete(r), r not in exact))
         else:
             exact = [
                 r
@@ -1678,7 +1710,11 @@ class ResearchService:
             "exact_matches": len(exact),
             "candidate_count": len(result.records),
             "provider_score_used_for_identity": False,
-            "rule": "One exact species-qualified symbol or stable ID resolves. Aliases and ranked names remain candidates, regardless of the score gap.",
+            "rule": (
+                "One exact active preferred disease label or stable ID resolves. Animal-specific labels, obsolete IDs and ranked text matches remain candidates."
+                if entity == Entity.disease
+                else "One exact species-qualified symbol or stable ID resolves. Aliases and ranked names remain candidates, regardless of the score gap."
+            ),
         }
         if entity == Entity.gene:
             for row in result.records:
@@ -1691,6 +1727,22 @@ class ResearchService:
                     if query.casefold() in {str(a).casefold() for a in aliases}
                     else "candidate"
                 )
+            result.records.sort(key=lambda r: {"exact": 0, "alias": 1, "candidate": 2}[r["identity_match"]])
+            from copy import deepcopy
+
+            result._omitted_evidence = {"records": deepcopy(result.records),
+                                        "sections": {name: section.data for name, section in result.sections.items()}}
+            for row in result.records:
+                identity = qualify_gene(row, species)
+                ensembl = row.get("ensembl")
+                if ensembl:
+                    row["ensembl"] = [{"gene": item} for item in identity["ensembl_ids"][:10]]
+                    row["record_view"] = "identity_candidate"
+                    row["summary_omissions"] = True
+                    row["identity_candidate_omissions"] = {
+                        "scope": "Ensembl transcript/protein annotations are available in the full gene record.",
+                        "ensembl_gene_count": len(identity["ensembl_ids"]),
+                    }
         result.next_actions = [
             {
                 "tool": "get",
@@ -1730,9 +1782,9 @@ class ResearchService:
             raise ResearchError("invalid_source_response", "Taxonomy record lacks a safe scientific name.")
         return f'{symbol} AND "{name}"', proof
 
-    async def _disease_discovery(self, value, *, scope):
+    async def _disease_discovery(self, value, *, scope, context=None, freshness="cached_if_fresh"):
         async def acquire():
-            return self.providers.disease_identity(value, await self.providers.record("disease", value))
+            return self.providers.disease_identity(value, await self.providers.record("disease", value, context=context))
 
         return await self._safe(
             "mydisease",
@@ -1740,6 +1792,7 @@ class ResearchService:
             {"entity": "disease", "id": value, "projection": "preferred-label-v1"},
             acquire,
             scope=scope,
+            freshness=freshness,
             record_id=value,
         )
 
@@ -1797,6 +1850,15 @@ class ResearchService:
                 proofs = [p for p in (proof, taxon_proof) if p]
             elif entity == Entity.disease:
                 section, proof = await self._disease_discovery(id, scope=scope)
+                if section.outcome == "data" and section.data.get("obsolete"):
+                    section.outcome = "ambiguous"
+                    section.warnings.append("Disease identifier is obsolete. Select an active consider ID before literature or trial discovery; no absence can be inferred.")
+                    return ResearchResult(
+                        entity=entity, outcome="ambiguous", sections={"identity": section},
+                        provenance=[proof] if proof else [],
+                        next_actions=[{"tool": "get", "arguments": {"entity": "disease", "id": item}}
+                                      for item in section.data.get("consider", [])[:5]],
+                    )
                 if section.outcome != "data":
                     return ResearchResult(
                         entity=entity, outcome=section.outcome, sections={"identity": section}
@@ -1971,6 +2033,22 @@ class ResearchService:
             raise ResearchError("invalid_assembly", "Assembly applies to variant coordinates only.")
         if species != 9606 and entity not in {"gene", "protein"}:
             raise ResearchError("unsupported_species", "This workflow has no nonhuman species scope.")
+        if entity == "disease" and not re.fullmatch(r"(?:MONDO|OMIM|DOID|ORPHANET):\d+", focus):
+            await self.get(GetRequest(entity=entity, id="MONDO:0000001",
+                                     sections=sections if sections is not None else defaults,
+                                     section_parameters=section_parameters or {}), scope=scope, _plan_only=True)
+            if _plan_only:
+                return None
+            candidates = await self.resolve(focus, entity=Entity.disease, scope=scope)
+            from .native.disease_identity import obsolete, preferred_label
+
+            exact = [r for r in candidates.records
+                     if preferred_label(r).casefold() == focus.casefold() and not obsolete(r)]
+            if len(exact) != 1 or candidates.next_cursor or candidates.truncated or candidates.outcome != "data":
+                candidates.query.update(workflow=workflow, focus=focus)
+                candidates.warnings.append("Choose one active exact disease identifier before building this dossier.")
+                return candidates
+            focus = exact[0]["_id"]
         if entity == "pathway" and not re.fullmatch(r"R-[A-Z]{3}-[1-9][0-9]*", focus):
             self._search_plan(SearchRequest(entity="pathway", query=focus))
             if set(sections or defaults) - {"record", "genes", "events"}:
@@ -2089,6 +2167,9 @@ class ResearchService:
                         "Disease literature discovery requires an exact preferred label.",
                     )
                 disease_identity = disease_section.data
+                if disease_identity.get("obsolete"):
+                    result.warnings.append("Disease identifier is obsolete; no association or literature absence can be inferred.")
+                    return result
                 paper_focus = disease_identity["label"]
                 result.query["qualified_identity"] = disease_identity
             paper_query, taxon_proof = (
@@ -2196,7 +2277,7 @@ class ResearchService:
         result.query["workflow"] = workflow
         if workflow == "model_input_bundle":
             result.warnings.append(
-                "Map units and assumptions in a Ubi modeling preview before submitting a run."
+                "Check units, release and assumptions for each value before using it as a model input."
             )
         result.outcome = self._outcome(result.sections.values())
         return ResearchResult.model_validate(result.model_dump())
@@ -2205,6 +2286,7 @@ class ResearchService:
         import os
 
         from .source_licensing import availability
+        from .source_policy import source_names
 
         released, reason = availability(source)
         if not released:
@@ -2219,9 +2301,7 @@ class ResearchService:
             ","
         ):
             return False, "Licensed source access is not configured."
-        known = {s for sources in SEARCH_SOURCES.values() for s in sources} | {
-            s for sections in SECTIONS.values() for s in sections.values()
-        }
+        known = source_names()
         return (source in known, None if source in known else "Unknown source")
 
     async def capabilities(self, *, source=None, entity=None):
@@ -2352,7 +2432,10 @@ class ResearchService:
                     },
                     "civic": {
                         "myvariant": "Non-protein identifiers must resolve to one allele and one gene/protein change."
-                    }
+                    },
+                    "population": {
+                        "gnomad": "Direct GRCh38 SNV coordinates (chr:position:ref:alt) need no MyVariant mapping. Other identifier forms require MyVariant, which can be unreleased on this host; configured gnomAD does not imply every identity route is available."
+                    },
                 }
                 if entity == Entity.variant
                 else {},
@@ -2405,15 +2488,7 @@ class ResearchService:
                     "license_review": review(source),
                     "health": "not_probed",
                 }
-                for source in sorted(
-                    (
-                        set(PROVIDERS)
-                        | self.extensions.sources
-                        | {s for values in SEARCH_SOURCES.values() for s in values}
-                        | {s for values in SECTIONS.values() for s in values.values()}
-                    )
-                    - {"article-content"}
-                )
+                for source in sorted((set(source_names()) | self.extensions.sources) - {"article-content"})
             ],
             "routing": "search_records/get_record own entity acquisition, find_related owns graph traversal, build_dossier composes these, run_batch repeats them. query_source exposes only distinct advanced operations. GenBank/GEO/SRA share ncbi-records with an explicit database selector. No provider servers are mounted or separately exposed.",
         }

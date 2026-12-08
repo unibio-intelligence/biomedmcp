@@ -149,6 +149,44 @@ async def test_valid_measurements_are_preserved(gtex_response, endpoint, payload
     )
 
 
+async def test_current_skin_ontology_code_survives_a_continuation_page(gtex_response):
+    from biomedmcp.expression_records import expression_window
+    from gtex_mcp.pagination import collect
+
+    row = {**expression(tissue="Skin_Sun_Exposed_Lower_leg"), "ontologyId": "UBERON:8480050"}
+    payload = page([row], total=26, index=1)
+    client = gtex_response(payload)
+    result = await collect(
+        lambda **window: client.get_median_gene_expression(GENCODE, **window), page=1, limit=25
+    )
+    result["gene_identity"] = {
+        "gencode_id": GENCODE, "dataset_id": "gtex_v10", "gencode_version": "v39", "genome_build": "GRCh38/hg38"
+    }
+    normalized = expression_window(result, "gene_median")
+    assert normalized["data"][0]["ontologyId"] == "UBERON:8480050"
+    assert expression_source_rows(normalized["data"]) == [row]
+    assert normalized["coverage"]["accessible_window_exhausted"]
+
+
+async def test_median_tissue_selection_reaches_the_provider(gtex_response):
+    seen = []
+
+    def respond(request):
+        seen.append(request)
+        if request.url.path.endswith("/reference/gene"):
+            return httpx.Response(200, json=page([gene()]))
+        assert request.url.params["tissueSiteDetailId"] == "Liver"
+        return httpx.Response(200, json=page([expression(tissue="Liver")]))
+
+    result = await UnifiedGTExTools(gtex_response(respond)).query_expression(
+        "gene_median", gene_id="BRAF", tissue_id="Liver", limit=25
+    )
+    assert len(seen) == 2 and len(result["data"]) == 1
+    assert result["data"][0]["tissueSiteDetailId"] == "Liver"
+    assert result["data"][0]["assertion_type"] == "provider_median_expression"
+    assert result["coverage"]["accessible_window_exhausted"]
+
+
 @pytest.mark.parametrize("measurements", [[], [0.0, 0.0]])
 async def test_absent_donor_measurements_are_distinct_from_measured_zero(gtex_response, measurements):
     row = {**expression(detailed=True), "data": measurements}

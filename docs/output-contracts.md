@@ -28,6 +28,12 @@ Credentials in dedicated link fields are disabled; their rejected metadata redac
 
 MCP emits the same JSON in `structuredContent` and text content. Public output is checked before emission. An invalid result produces `invalid_output` without exposing the rejected data or logging a raw schema-validation exception. An invalid batch item becomes a controlled item error while successful peer evidence remains available. All batch requests undergo preflight before any provider call.
 
+## Compact dossier sections
+
+`build_dossier` returns each section in a compact view so a dossier fits in model context. In a list of three or more objects, values identical in every row move to `shared`, and each row keeps the values that differ (`view: "factored_rows"`, `row_count`). Rebuild a complete row by deep-merging `shared` with that row; row values take precedence. Factoring is verified to reconstruct the original rows exactly.
+
+A section still above 9,000 bytes keeps a leading window of rows. Its `recovery.dossier_view.withheld_rows` gives the withheld count for each JSON pointer, the section is marked `truncated`, and a top-level `next_actions` entry requests the complete section with `get_record` (or `get_variant_evidence` for variants). The section's evidence resource keeps the view acquired before compaction. Withheld rows are context management, never absence. `query.dossier_view` states the reconstruction rule whenever a factored view is present.
+
 ## Evidence receipts
 
 Each completed scientific result, including unavailable results and successful batch peers, includes a service-issued `receipt`. Controlled request/execution error envelopes contain no scientific evidence. The receipt records the public operation, validated parameters with defaults and null values omitted, scientific implementation/schema revisions, UTC completion time and SHA-256 digests. `sources` lists provider boundaries actually entered by this operation, including cached or failed attempts and identity dependencies; it is not the requested source plan. Nested provider-supplied `sources` strings do not add participants. Each batch item has its own inventory. Section outcomes still determine whether those attempts yielded usable evidence; participation is not success.
@@ -103,3 +109,26 @@ The catalog budget is 98,304 compact UTF-8 bytes for 13 tools, including input a
 Output schemas are an optional MCP feature. The [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) describes structured output validation and corresponding text content; advertising these schemas improves validation without implying that the prior absence was a protocol violation.
 
 Variant search shorthand such as `PCSK9 R46L` must agree with explicit `gene` and `hgvsp` filters. Conflicting identities return `invalid_parameters` before provider requests; equivalent one-letter and three-letter protein changes are accepted.
+
+## Compact dossier excerpts
+
+Dossier composition compacts acquired sections before applying the final 120,000-byte
+envelope budget. Large generic drug and disease sections retain bounded leading records
+and field excerpts, with `truncated` and `recovery.dossier_view.field_excerpts` set.
+A section follow-up requests its standalone record view; its evidence resource retains
+the complete acquired window. Withheld rows and shortened text are not absence.
+
+An obsolete disease ID produces an ambiguous identity result with the provider's
+`consider` IDs. Association and related-record searches do not run for that obsolete ID.
+These alternatives need selection; the server does not silently redirect to one. An exact,
+unambiguous preferred disease name can resolve to an active ID before a dossier runs.
+
+Gene resolver candidate views omit transcript/protein annotations from Ensembl and retain
+bounded stable gene IDs. `record_view: identity_candidate` and `summary_omissions` identify
+this view. Full acquired candidates remain in composed evidence recovery, and the returned
+record actions retrieve annotations. An exact alias is ranked before a broad text match,
+but alias-based candidates remain ambiguous and are never silently joined.
+
+Ensembl species-inventory metadata preserves the provider's taxonomy identifier form:
+`taxon_id` can be a positive integer or a canonical decimal string such as `"9606"`.
+This does not relax numeric validation of release numbers or scientific measurements.

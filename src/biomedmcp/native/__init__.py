@@ -1,3 +1,5 @@
 """Ubi-owned scientific services. No executable or transport bridge is required."""
 
-REVISION = "biomedmcp/0.2.7"
+from .. import __version__
+
+REVISION = f"biomedmcp/{__version__}"

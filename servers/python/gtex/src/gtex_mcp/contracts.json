@@ -1,7 +1,7 @@
 {
   "source_url": "https://gtexportal.org/api/v2/openapi.json",
-  "retrieved_on": "2026-10-09",
-  "source_sha256": "5cc28ae92cc01c2fcf6c553b3faf3b5b8700bf85b659505538397311a2667dbd",
+  "retrieved_on": "2026-12-06",
+  "source_sha256": "a38f46bc2a7bbea0944cc6f9134660e309f5dc3f37ccb911e658909d525d5c0e",
   "api_version": "2.0.0",
   "openapi_version": "3.1.0",
   "endpoints": {
@@ -51,7 +51,14 @@
       "$ref": "#/components/schemas/PaginatedResponse_Variant_"
     },
     "/dataset/tissueSiteDetail": {
-      "$ref": "#/components/schemas/PaginatedResponse_TissueSiteDetail_"
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/PaginatedResponse_TissueSiteDetail_"
+        },
+        {
+          "$ref": "#/components/schemas/PaginatedResponse_DevelopmentalTissueSiteDetail_"
+        }
+      ]
     },
     "/metadata/dataset": {
       "type": "array",
@@ -82,7 +89,7 @@
           "maxItems": 60000
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v10"
         },
         "tissueSiteDetailId": {
@@ -94,6 +101,12 @@
               },
               {
                 "$ref": "#/components/schemas/TissueSiteOntologyId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
               }
             ]
           }
@@ -119,6 +132,28 @@
     "/expression/geneExpression": {
       "type": "object",
       "properties": {
+        "projectId": {
+          "$ref": "#/components/schemas/ProjectId",
+          "default": "adult-gtex"
+        },
+        "datasetId": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AdultDatasetId"
+            },
+            {
+              "$ref": "#/components/schemas/DevelopmentalDatasetId"
+            }
+          ],
+          "enum": [
+            "gtex_v8",
+            "gtex_snrnaseq_pilot",
+            "gtex_v10",
+            "gtex_v11",
+            "dgtex_v1"
+          ],
+          "default": "gtex_v10"
+        },
         "gencodeId": {
           "type": "array",
           "items": {
@@ -127,25 +162,41 @@
           "minItems": 1,
           "maxItems": 60000
         },
-        "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
-          "default": "gtex_v10"
-        },
         "tissueSiteDetailId": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TissueSiteDetailId"
-              },
-              {
-                "$ref": "#/components/schemas/TissueSiteOntologyId"
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TissueSiteDetailId"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TissueSiteOntologyId"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
+                  }
+                ]
               }
-            ]
-          }
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "attributeSubset": {
-          "$ref": "#/components/schemas/DonorAttribute"
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DonorAttribute"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "page": {
           "type": "integer",
@@ -175,11 +226,17 @@
             },
             {
               "$ref": "#/components/schemas/TissueSiteOntologyId"
+            },
+            {
+              "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+            },
+            {
+              "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
             }
           ]
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v10"
         },
         "filterMtGene": {
@@ -216,12 +273,18 @@
               },
               {
                 "$ref": "#/components/schemas/TissueSiteOntologyId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
               }
             ]
           }
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v10"
         },
         "page": {
@@ -252,12 +315,18 @@
               },
               {
                 "$ref": "#/components/schemas/TissueSiteOntologyId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
               }
             ]
           }
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v10"
         },
         "page": {
@@ -302,12 +371,18 @@
               },
               {
                 "$ref": "#/components/schemas/TissueSiteOntologyId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
               }
             ]
           }
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v10"
         },
         "page": {
@@ -352,12 +427,18 @@
               },
               {
                 "$ref": "#/components/schemas/TissueSiteOntologyId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
               }
             ]
           }
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v8"
         },
         "page": {
@@ -386,7 +467,7 @@
           "type": "string"
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v8"
         },
         "page": {
@@ -417,6 +498,12 @@
             },
             {
               "$ref": "#/components/schemas/TissueSiteOntologyId"
+            },
+            {
+              "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+            },
+            {
+              "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
             }
           ]
         },
@@ -427,7 +514,7 @@
           "type": "string"
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v8"
         }
       },
@@ -451,7 +538,7 @@
           "type": "string"
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v8"
         }
       },
@@ -465,6 +552,10 @@
     "/reference/gene": {
       "type": "object",
       "properties": {
+        "projectId": {
+          "$ref": "#/components/schemas/ProjectId",
+          "default": "adult-gtex"
+        },
         "geneId": {
           "type": "array",
           "items": {
@@ -502,6 +593,10 @@
     "/reference/transcript": {
       "type": "object",
       "properties": {
+        "projectId": {
+          "$ref": "#/components/schemas/ProjectId",
+          "default": "adult-gtex"
+        },
         "gencodeId": {
           "type": "string"
         },
@@ -534,6 +629,10 @@
     "/reference/exon": {
       "type": "object",
       "properties": {
+        "projectId": {
+          "$ref": "#/components/schemas/ProjectId",
+          "default": "adult-gtex"
+        },
         "gencodeId": {
           "type": "array",
           "items": {
@@ -549,7 +648,21 @@
           "$ref": "#/components/schemas/GenomeBuild"
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId"
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AdultDatasetId"
+            },
+            {
+              "$ref": "#/components/schemas/DevelopmentalDatasetId"
+            }
+          ],
+          "enum": [
+            "gtex_v8",
+            "gtex_snrnaseq_pilot",
+            "gtex_v10",
+            "gtex_v11",
+            "dgtex_v1"
+          ]
         },
         "page": {
           "type": "integer",
@@ -580,7 +693,7 @@
           "type": "string"
         },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetIdV10",
           "default": "gtex_v8"
         },
         "chromosome": {
@@ -611,9 +724,27 @@
     "/dataset/tissueSiteDetail": {
       "type": "object",
       "properties": {
+        "projectId": {
+          "$ref": "#/components/schemas/ProjectId",
+          "default": "adult-gtex"
+        },
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
-          "default": "gtex_v8"
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AdultDatasetId"
+            },
+            {
+              "$ref": "#/components/schemas/DevelopmentalDatasetId"
+            }
+          ],
+          "enum": [
+            "gtex_v8",
+            "gtex_snrnaseq_pilot",
+            "gtex_v10",
+            "gtex_v11",
+            "dgtex_v1"
+          ],
+          "default": "gtex_v10"
         },
         "page": {
           "type": "integer",
@@ -635,7 +766,14 @@
       "type": "object",
       "properties": {
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId"
+          "$ref": "#/components/schemas/AdultDatasetId",
+          "enum": [
+            "gtex_v8",
+            "gtex_snrnaseq_pilot",
+            "gtex_v10",
+            "gtex_v11",
+            "dgtex_v1"
+          ]
         },
         "organizationName": {
           "$ref": "#/components/schemas/OrganizationNames"
@@ -648,7 +786,7 @@
       "type": "object",
       "properties": {
         "datasetId": {
-          "$ref": "#/components/schemas/DatasetId",
+          "$ref": "#/components/schemas/AdultDatasetId",
           "default": "gtex_v10"
         },
         "sampleId": {
@@ -675,7 +813,7 @@
         "ageBracket": {
           "type": "array",
           "items": {
-            "$ref": "#/components/schemas/DonorAgeBracket"
+            "$ref": "#/components/schemas/AdultDonorAgeBracket"
           }
         },
         "sex": {
@@ -879,13 +1017,34 @@
             "type": "number"
           },
           "tissueSiteDetailId": {
-            "$ref": "#/components/schemas/TissueSiteDetailId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TissueSiteDetailId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+              }
+            ]
           },
           "ontologyId": {
-            "$ref": "#/components/schemas/TissueSiteOntologyId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TissueSiteOntologyId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
+              }
+            ]
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdultDatasetId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalDatasetId"
+              }
+            ]
           },
           "gencodeId": {
             "type": "string"
@@ -968,6 +1127,93 @@
           "Whole_Blood"
         ]
       },
+      "DevelopmentalTissueSiteDetailId": {
+        "type": "string",
+        "enum": [
+          "Adipose_Perirenal",
+          "Adipose_Subcutaneous_Calf",
+          "Adipose_Subcutaneous_Gluteofemoral",
+          "Adipose_Subcutaneous_Periumbilical",
+          "Adipose_Visceral",
+          "Adrenal_Gland",
+          "Artery_Aorta_Abdominal",
+          "Artery_Aorta_Ascending",
+          "Artery_Aorta_Descending",
+          "Artery_Coronary_Mid_Vent_3",
+          "Artery_Coronary_Mid_Vent_4",
+          "Brain_Olfactory_bulb",
+          "Brain_Amygdala",
+          "Brain_Caudate",
+          "Brain_Cerebellum",
+          "Brain_Cerebellum_lateral_cortex_of_posterior_lobe",
+          "Brain_Dorsal_Thalamus",
+          "Brain_Dorsolateral_prefrontal_cortex_BA9_BA46",
+          "Brain_Entorhinal_cortex",
+          "Brain_Hippocampus",
+          "Brain_Inferior_temporal_cortex_BA20_BA21",
+          "Brain_Medial_prefrontal_cortex_anterior_cingulate_cortex_BA24",
+          "Brain_Orbital_prefrontal_cortex_BA10",
+          "Brain_Primary_auditory_cortex_BA41",
+          "Brain_Primary_motor_cortex",
+          "Brain_Primary_somatosensory_cortex",
+          "Brain_Primary_visual_cortex",
+          "Brain_Putamen",
+          "Brain_Spinal_cord",
+          "Brain_Substantia_nigra",
+          "Brain_Visual_Cortex",
+          "Bronchus_Extrapulmonary",
+          "Colon_Ascending",
+          "Colon_Sigmoid",
+          "Esophagus",
+          "Small_Intestine_Duodenum",
+          "Small_Intestine_Jejunum",
+          "Small_Intestine_Terminal_Ileum",
+          "Stomach",
+          "Trachea",
+          "Heart_Apex",
+          "Heart_Interventricular_Septum_Mid_Vent_3",
+          "Heart_Interventricular_Septum_Mid_Vent_4",
+          "Heart_Left_Atrium",
+          "Heart_Left_Ventricle_Mid_Vent_3",
+          "Heart_Left_Ventricle_Mid_Vent_4",
+          "Heart_Right_Atrium",
+          "Heart_Right_Ventricle_Mid_Vent_3",
+          "Heart_Right_Ventricle_Mid_Vent_4",
+          "Heart_Ventricle_Residual_Frozen_Slabs",
+          "Kidney",
+          "Liver_Caudate_Lobe",
+          "Liver_Right_Lobe",
+          "Pancreas",
+          "Pituitary",
+          "Spleen",
+          "Thymus",
+          "Thyroid",
+          "Lung_Left_Lower_Lobe",
+          "Lung_Left_Mid_Upper_Lobe",
+          "Lung_Left_Upper_Lobe",
+          "Lung_Right_Lower_Lobe",
+          "Lung_Right_Middle_Lobe",
+          "Lung_Right_Upper_Lobe",
+          "Muscle_Abdominal",
+          "Muscle_Gastrocnemius",
+          "Muscle_Infrahyoid",
+          "Muscle_Quadriceps",
+          "Nerve_Sciatic",
+          "Lymph_Node_Hilar",
+          "Lymph_Node_Mesenteric",
+          "Lymph_Node_Subcarinal",
+          "Ovary",
+          "Testis",
+          "Uterus",
+          "Skin_Axillary",
+          "Skin_Calf",
+          "Skin_Periumbilical",
+          "Whole_Blood",
+          "Cells_Cultured_fibroblasts",
+          "Cells_Leukocytes",
+          "Dura_Mater"
+        ]
+      },
       "TissueSiteOntologyId": {
         "type": "string",
         "enum": [
@@ -1025,15 +1271,103 @@
           "UBERON:0011907",
           "UBERON:0012249",
           "UBERON:0013756",
-          "UBERON:0036149"
+          "UBERON:0036149",
+          "UBERON:8480050"
         ]
       },
-      "DatasetId": {
+      "DevelopmentalTissueSiteDetailOntologyId": {
+        "type": "string",
+        "enum": [
+          "CL:0000057",
+          "CL:0000738",
+          "UBERON:0002264",
+          "UBERON:0002098",
+          "UBERON:0000007",
+          "UBERON:0000178",
+          "UBERON:0000473",
+          "UBERON:0000945",
+          "UBERON:0000948",
+          "UBERON:0000992",
+          "UBERON:0000995",
+          "UBERON:0001114",
+          "UBERON:0001117",
+          "UBERON:0001156",
+          "UBERON:0001159",
+          "UBERON:0001234",
+          "UBERON:0001264",
+          "UBERON:0001322",
+          "UBERON:0001377",
+          "UBERON:0001384",
+          "UBERON:0001388",
+          "UBERON:0001416",
+          "UBERON:0001496",
+          "UBERON:0001516",
+          "UBERON:0001626",
+          "UBERON:0001873",
+          "UBERON:0001874",
+          "UBERON:0001876",
+          "UBERON:0002037",
+          "UBERON:0002038",
+          "UBERON:0002046",
+          "UBERON:0002094",
+          "UBERON:0002106",
+          "UBERON:0002114",
+          "UBERON:0002115",
+          "UBERON:0002116",
+          "UBERON:0002170",
+          "UBERON:0002171",
+          "UBERON:0002174",
+          "UBERON:0002178",
+          "UBERON:0002190",
+          "UBERON:0002240",
+          "UBERON:0002345",
+          "UBERON:0002363",
+          "UBERON:0002370",
+          "UBERON:0002378",
+          "UBERON:0002421",
+          "UBERON:0002436",
+          "UBERON:0002509",
+          "UBERON:0002728",
+          "UBERON:0002751",
+          "UBERON:0003126",
+          "UBERON:0003379",
+          "UBERON:0003380",
+          "UBERON:0003381",
+          "UBERON:0003382",
+          "UBERON:0004002",
+          "UBERON:0004167",
+          "UBERON:0004703",
+          "UBERON:0005406",
+          "UBERON:0008523",
+          "UBERON:0008933",
+          "UBERON:0008952",
+          "UBERON:0008953",
+          "UBERON:0009834",
+          "UBERON:0009835",
+          "UBERON:0013473",
+          "UBERON:0014454",
+          "UBERON:0015474",
+          "UBERON:0034751",
+          "UBERON:0039167",
+          "UBERON:7770009",
+          "UBERON:8480050",
+          "UBERON:8480055",
+          "UBERON:0011907"
+        ]
+      },
+      "AdultDatasetId": {
         "type": "string",
         "enum": [
           "gtex_v8",
           "gtex_snrnaseq_pilot",
-          "gtex_v10"
+          "gtex_v10",
+          "gtex_v11"
+        ]
+      },
+      "DevelopmentalDatasetId": {
+        "type": "string",
+        "enum": [
+          "dgtex_v1"
         ]
       },
       "Units": {
@@ -1094,13 +1428,34 @@
             "type": "array"
           },
           "tissueSiteDetailId": {
-            "$ref": "#/components/schemas/TissueSiteDetailId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TissueSiteDetailId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+              }
+            ]
           },
           "ontologyId": {
-            "$ref": "#/components/schemas/TissueSiteOntologyId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TissueSiteOntologyId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
+              }
+            ]
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdultDatasetId"
+              },
+              {
+                "$ref": "#/components/schemas/DevelopmentalDatasetId"
+              }
+            ]
           },
           "gencodeId": {
             "type": "string"
@@ -1117,7 +1472,10 @@
                 "$ref": "#/components/schemas/DonorSex"
               },
               {
-                "$ref": "#/components/schemas/DonorAgeBracket"
+                "$ref": "#/components/schemas/AdultDonorAgeBracket"
+              },
+              {
+                "$ref": "#/components/schemas/PediatricDonorAgeBracket"
               },
               {
                 "type": "null"
@@ -1143,7 +1501,7 @@
           "female"
         ]
       },
-      "DonorAgeBracket": {
+      "AdultDonorAgeBracket": {
         "type": "string",
         "enum": [
           "20-29",
@@ -1152,6 +1510,15 @@
           "50-59",
           "60-69",
           "70-79"
+        ]
+      },
+      "PediatricDonorAgeBracket": {
+        "type": "string",
+        "enum": [
+          "0-2",
+          "2-8",
+          "8-12",
+          "12-18"
         ]
       },
       "PaginatedResponse_TopExpressedGenes_": {
@@ -1181,7 +1548,7 @@
             "$ref": "#/components/schemas/TissueSiteOntologyId"
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "$ref": "#/components/schemas/AdultDatasetId"
           },
           "gencodeId": {
             "type": "string"
@@ -1234,7 +1601,7 @@
             "$ref": "#/components/schemas/TissueSiteOntologyId"
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "$ref": "#/components/schemas/AdultDatasetId"
           },
           "empiricalPValue": {
             "type": "number"
@@ -1314,7 +1681,7 @@
             "type": "number"
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "$ref": "#/components/schemas/AdultDatasetId"
           },
           "empiricalPValue": {
             "type": "number"
@@ -1403,7 +1770,7 @@
             "type": "string"
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "$ref": "#/components/schemas/AdultDatasetId"
           },
           "tissueSiteDetailId": {
             "$ref": "#/components/schemas/TissueSiteDetailId"
@@ -1522,7 +1889,7 @@
             "type": "string"
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "$ref": "#/components/schemas/AdultDatasetId"
           },
           "tissueSiteDetailId": {
             "$ref": "#/components/schemas/TissueSiteDetailId"
@@ -1583,7 +1950,7 @@
             "type": "string"
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "$ref": "#/components/schemas/AdultDatasetId"
           },
           "metaP": {
             "type": "number"
@@ -1900,6 +2267,7 @@
       "GencodeVersion": {
         "type": "string",
         "enum": [
+          "v47",
           "v39",
           "v26",
           "v19"
@@ -2170,7 +2538,7 @@
             "type": "string"
           },
           "datasetId": {
-            "$ref": "#/components/schemas/DatasetId"
+            "$ref": "#/components/schemas/AdultDatasetId"
           },
           "eGeneCount": {
             "anyOf": [
@@ -2313,6 +2681,105 @@
         "type": "object",
         "required": [
           "count"
+        ]
+      },
+      "PaginatedResponse_DevelopmentalTissueSiteDetail_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentalTissueSiteDetail"
+            },
+            "type": "array"
+          },
+          "paging_info": {
+            "$ref": "#/components/schemas/PaginationInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "paging_info"
+        ]
+      },
+      "DevelopmentalTissueSiteDetail": {
+        "properties": {
+          "datasetId": {
+            "$ref": "#/components/schemas/DevelopmentalDatasetId"
+          },
+          "tissueSite": {
+            "type": "string"
+          },
+          "tissueSiteOntologyId": {
+            "type": "string"
+          },
+          "tissueSiteOntologyUri": {
+            "type": "string"
+          },
+          "tissueSiteOntologyTerm": {
+            "type": "string"
+          },
+          "tissueSiteColorRgb": {
+            "type": "string"
+          },
+          "tissueSiteColorHex": {
+            "type": "string"
+          },
+          "tissueSiteDetail": {
+            "type": "string"
+          },
+          "tissueSiteDetailId": {
+            "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailId"
+          },
+          "tissueSiteDetailAbbr": {
+            "type": "string"
+          },
+          "tissueSiteDetailOntologyId": {
+            "$ref": "#/components/schemas/DevelopmentalTissueSiteDetailOntologyId"
+          },
+          "tissueSiteDetailOntologyUri": {
+            "type": "string"
+          },
+          "tissueSiteDetailOntologyTerm": {
+            "type": "string"
+          },
+          "tissueSiteDetailColorRgb": {
+            "type": "string"
+          },
+          "tissueSiteDetailColorHex": {
+            "type": "string"
+          },
+          "samplingSite": {
+            "type": "string"
+          },
+          "colorRgb": {
+            "type": "string",
+            "readOnly": true
+          },
+          "colorHex": {
+            "type": "string",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "datasetId",
+          "tissueSite",
+          "tissueSiteOntologyId",
+          "tissueSiteOntologyUri",
+          "tissueSiteOntologyTerm",
+          "tissueSiteColorRgb",
+          "tissueSiteColorHex",
+          "tissueSiteDetail",
+          "tissueSiteDetailId",
+          "tissueSiteDetailAbbr",
+          "tissueSiteDetailOntologyId",
+          "tissueSiteDetailOntologyUri",
+          "tissueSiteDetailOntologyTerm",
+          "tissueSiteDetailColorRgb",
+          "tissueSiteDetailColorHex",
+          "samplingSite",
+          "colorRgb",
+          "colorHex"
         ]
       },
       "Dataset": {
@@ -2472,7 +2939,7 @@
             "type": "string"
           },
           "ageBracket": {
-            "$ref": "#/components/schemas/DonorAgeBracket"
+            "$ref": "#/components/schemas/AdultDonorAgeBracket"
           },
           "rin": {
             "anyOf": [
@@ -2616,11 +3083,27 @@
           "female"
         ]
       },
+      "ProjectId": {
+        "type": "string",
+        "enum": [
+          "gtex",
+          "adult-gtex",
+          "dgtex"
+        ]
+      },
       "DonorAttribute": {
         "type": "string",
         "enum": [
           "sex",
           "ageBracket"
+        ]
+      },
+      "AdultDatasetIdV10": {
+        "type": "string",
+        "enum": [
+          "gtex_v8",
+          "gtex_snrnaseq_pilot",
+          "gtex_v10"
         ]
       },
       "OrganizationNames": {

@@ -50,9 +50,14 @@ def validate_request(endpoint, params):
     schema = CONTRACT["requests"].get(endpoint)
     if schema is None:
         raise ResearchError("invalid_provider_request", "GTEx acquisition has no qualified request contract.")
+    def array_parameter(value):
+        return value.get("type") == "array" or any(
+            option.get("type") == "array" for option in value.get("anyOf", [])
+        )
+
     normalized = {
         key: [value]
-        if schema["properties"].get(key, {}).get("type") == "array" and not isinstance(value, list)
+        if array_parameter(schema["properties"].get(key, {})) and value is not None and not isinstance(value, list)
         else value
         for key, value in (params or {}).items()
     }

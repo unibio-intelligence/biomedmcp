@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
@@ -16,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+defer_dossier_budget = ContextVar("defer_dossier_budget", default=False)
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -313,6 +315,12 @@ class ResearchResult(StrictModel):
     @model_validator(mode="after")
     def output_budget(self):
         import json
+
+        # Only dispatch's dossier composition can defer this envelope check.
+        # Scientific validators still run; final public validation always bounds
+        # the compact view, including its provenance and recovery metadata.
+        if defer_dossier_budget.get():
+            return self
 
         def size():
             return len(json.dumps(self.model_dump(mode="json"), ensure_ascii=False, allow_nan=False).encode())

@@ -67,7 +67,7 @@ class NativeProviders:
                 )
             raise ResearchError(
                 "unresolved_identity",
-                "No exact gene identity; use resolve to inspect candidates before joining sources.",
+                "No exact gene identity for this ID; call resolve_entity to inspect candidates before joining sources.",
             )
         row = exact[0]
         identity = qualify_gene(row, species)
@@ -376,7 +376,10 @@ class NativeProviders:
                 "unresolved_identity",
                 "The exact disease record has no qualified preferred label for text discovery.",
             )
-        return {"id": value, "label": label, "source": "mydisease"}
+        from .disease_identity import alternatives, obsolete
+
+        return {"id": value, "label": label, "source": "mydisease",
+                **({"obsolete": True, "consider": alternatives(row)} if obsolete(row) else {})}
 
     async def record(self, entity, value, *, source=None, species=9606, assembly=None, context=None):
         context = context if context is not None else {}
@@ -790,7 +793,11 @@ class NativeProviders:
                     "mychem", operation, **{"chemical_id" if name == "indications" else "drug_id": value}
                 )
             if name == "approvals":
-                return await self.adapter("orange-book", "search_products", ingredient=value, limit=25)
+                result = await self.adapter("orange-book", "search_products", ingredient=value, limit=25)
+                return {**result, "warnings": [
+                    *result.get("warnings", []),
+                    "Orange Book coverage is not a complete biologic approval inventory. An empty result does not establish lack of approval; biologics may be licensed under a BLA and listed in FDA's Purple Book. The regulatory section supplies separately scoped FDA records."
+                ]}
         if entity == "disease":
             if name in {"genes", "phenotypes", "models"}:
                 identifier(
@@ -804,12 +811,22 @@ class NativeProviders:
                 disease_identity = self.disease_identity(value, payload)
                 label = disease_identity["label"]
                 result = await self.adapter("reactome", "find_pathways_by_disease", disease=label)
+                for row in result.get("records", []):
+                    description = row.get("description", [])
+                    text = description if isinstance(description, str) else " ".join(str(value) for value in (description or []))
+                    row["disease_label_match"] = (
+                        "name" if label.casefold() in str(row.get("name", "")).casefold()
+                        else "description" if label.casefold() in text.casefold()
+                        else "index_only"
+                    )
+                result.get("records", []).sort(key=lambda row: {"name": 0, "description": 1, "index_only": 2}[row["disease_label_match"]])
                 return {
                     **result,
                     "disease_identity": disease_identity,
                     "warnings": [
                         *result.get("warnings", []),
                         "Preferred-label text matches are discovery candidates, not verified ontology-to-pathway associations.",
+                        "Each candidate labels whether the disease phrase matches its name, description, or only the search index; index-only matches are weaker discovery leads.",
                     ],
                 }
             if name in {"variants", "prevalence", "survival", "clinical_features"}:

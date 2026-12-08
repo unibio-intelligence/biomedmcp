@@ -1,4 +1,4 @@
-"""BioMed MCP presentation for SDK-owned consent and CLI callback pages."""
+"""Ubi BioMed presentation for SDK-owned consent and CLI callback pages."""
 
 import base64
 import re
@@ -6,7 +6,7 @@ from importlib.resources import files
 
 from fastmcp.utilities.ui import FASTMCP_LOGO_URL
 
-DISPLAY_NAME = "BioMed MCP"
+DISPLAY_NAME = "Ubi BioMed"
 LOGO_SVG = files("biomedmcp").joinpath("assets/logo.svg").read_bytes()
 LOGO_URL = "data:image/svg+xml;base64," + base64.b64encode(LOGO_SVG).decode("ascii")
 _LOGO = re.compile(
@@ -42,7 +42,7 @@ def brand_auth_html(body: bytes) -> bytes:
     if not _LOGO.search(body):
         return body
     body = _LOGO.sub(lambda _: _WORDMARK, body, count=1)
-    body = re.sub(rb"<title>[^<]*</title>", b"<title>BioMed MCP</title>", body, count=1)
+    body = re.sub(rb"<title>[^<]*</title>", b"<title>Ubi BioMed</title>", body, count=1)
     return body.replace(b"</head>", _THEME + b"</head>", 1)
 
 
