@@ -29,7 +29,7 @@ DiseaseId = Annotated[
 ]
 HPO = r"^HP:[0-9]{7}$"
 PhenotypeId = Annotated[str, Field(pattern=HPO, description="HPO term, e.g. HP:0001250.")]
-SEARCH_FIELDS = "mondo.label,mondo.mondo,disease_ontology.name,disease_ontology.doid,orphanet.preferred_label"
+SEARCH_FIELDS = "mondo.label,mondo.mondo,mondo.is_obsolete,mondo.consider,mondo.replaced_by,disease_ontology.name,disease_ontology.doid,orphanet.preferred_label"
 ID_FIELDS = {
     "mondo": "mondo.mondo",
     "doid": "disease_ontology.doid",

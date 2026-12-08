@@ -1,11 +1,13 @@
 """The connector pilot's Europe PMC outage must not hide available PMC text."""
 
 import pytest
+from fastmcp import Client
 from native_helpers import HTTP, JATS, PUBMED
 
 from biomedmcp.dispatch import execute
 from biomedmcp.domain import ResearchService
 from biomedmcp.errors import ResearchError
+from biomedmcp.mcp.server import create_server
 from biomedmcp.native.literature import Literature
 
 
@@ -24,8 +26,32 @@ def request(**updates):
             "section_parameters": {"fulltext": {"view": "lines"}}, **updates}
 
 
-async def test_outage_fallback_has_ncbi_evidence_and_pins_following_window():
-    wire = HTTP(ResearchError("source_unavailable", "Synthetic HTTP 500"), paper(), paper())
+async def test_mcp_discovers_configured_pmc_fulltext_and_assets_without_a_key(monkeypatch):
+    monkeypatch.setenv("UBI_PROFILE", "local")
+    monkeypatch.delenv("NCBI_API_KEY", raising=False)
+    wire = HTTP()
+    async with Client(create_server(service=ResearchService(http=wire))) as client:
+        catalog = (await client.call_tool("get_capabilities", {})).data
+        pmc = (await client.call_tool("get_capabilities", {"source": "pmc"})).data
+
+    sources = {row["id"]: row for row in catalog["sources"]}
+    assert "pmc" in sources
+    assert sources["pmc"]["configured"] is True
+    assert pmc["configured"] is True
+    assert pmc["reason"] is None
+    assert pmc["health"] == "not_probed"
+    assert {
+        section
+        for route in pmc["canonical_routes"]
+        if route["tool"] == "get_record" and route.get("sources") == ["pmc"]
+        for section in route["sections"]
+    } == {"fulltext", "assets"}
+    assert not wire.calls
+
+
+@pytest.mark.parametrize("code", ["source_unavailable", "operation_timeout"])
+async def test_outage_fallback_has_ncbi_evidence_and_pins_following_window(code):
+    wire = HTTP(ResearchError(code, "Synthetic provider outage"), paper(), paper())
     service = ResearchService(http=wire)
     result = await execute(service, "get_record", request(), scope="pilot")
     section = result.sections["fulltext"]
@@ -34,7 +60,7 @@ async def test_outage_fallback_has_ncbi_evidence_and_pins_following_window():
     assert section.data["license"] == "Article-specific terms"
     assert result.provenance[0].source == "pmc"
     assert result.receipt.sources == ["europepmc", "pmc"]
-    assert any("source_unavailable" in w and "NCBI PMC" in w for w in section.warnings)
+    assert any(code in w and "NCBI PMC" in w for w in section.warnings)
     action = result.next_actions[0]
     assert action["arguments"]["sources"] == ["pmc"]
     second = await execute(service, action["tool"], action["arguments"], scope="pilot")
@@ -44,10 +70,11 @@ async def test_outage_fallback_has_ncbi_evidence_and_pins_following_window():
     assert wire.calls[1][2]["params"]["id"] == "123"
 
 
-async def test_explicit_europepmc_does_not_silently_change_sources():
-    wire = HTTP(ResearchError("source_unavailable", "Synthetic outage"))
+@pytest.mark.parametrize("code", ["source_unavailable", "operation_timeout"])
+async def test_explicit_europepmc_does_not_silently_change_sources(code):
+    wire = HTTP(ResearchError(code, "Synthetic outage"))
     result = await execute(ResearchService(http=wire), "get_record", request(sources=["europepmc"]), scope="pilot")
-    assert result.sections["fulltext"].error["code"] == "source_unavailable"
+    assert result.sections["fulltext"].error["code"] == code
     assert len(wire.calls) == 1 and not result.provenance
 
 

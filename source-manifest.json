@@ -38,7 +38,7 @@
     },
     "CHANGELOG.md": {
       "executable": false,
-      "sha256": "f25e500400a7a7acdb6dbe1ef012068a4f5e521e850abf926f5e8944053b51c3"
+      "sha256": "0daf15f0413e803db792f33bbeefa300eb7b215a7003c266bdb75054b14ceef2"
     },
     "CONTRIBUTING.md": {
       "executable": false,
@@ -46,7 +46,7 @@
     },
     "Dockerfile": {
       "executable": false,
-      "sha256": "b487188a42a4ec03640ee11ea86cc623a3ecb232bb616049ffcdee43bc48ed72"
+      "sha256": "79da898d56c6e23f0515a9903d261fe256a958d6f243e0748aff1234661d1f30"
     },
     "LICENSE": {
       "executable": false,
@@ -58,7 +58,7 @@
     },
     "README.md": {
       "executable": false,
-      "sha256": "108f67b2520d1ff2a0be967caf387da5015b92ee28182b574817577c4d77d53b"
+      "sha256": "fd5615d9d50f7489407b0e07a3322a720d83428830037c1dc2f627ff2bc60ac5"
     },
     "docs/adapter-catalog.json": {
       "executable": false,
@@ -74,7 +74,7 @@
     },
     "docs/capability-readiness.json": {
       "executable": false,
-      "sha256": "aae9a70e7f78c0d28cb1b4b562595a42940c0bedefc7da2de940826bce8647ff"
+      "sha256": "26972789c4d0902b50fe28150bcf5a0c16ae3562d33e50a4ecf8488ccecddc43"
     },
     "docs/civic-responses.md": {
       "executable": false,
@@ -90,7 +90,7 @@
     },
     "docs/connect.md": {
       "executable": false,
-      "sha256": "c987ac4272e2fe8b328804b4b6e3b96432bf62a2c72b20a7c9730c950bb9bbe8"
+      "sha256": "526ecceb01284af1ee6ee1153b4fef58c1b4cab5906b991fed06ccc020c15383"
     },
     "docs/development/ci-governance.md": {
       "executable": false,
@@ -118,7 +118,7 @@
     },
     "docs/development/study-algorithm-benchmark.md": {
       "executable": false,
-      "sha256": "4352503d9a64139462572761bdf6571598d8a057869eeb0feb1b6dedee1dd5ed"
+      "sha256": "03b87b51ada5dcdfd394005e9af358322b026c33a3211990d754fb89d9b85055"
     },
     "docs/development/study-resource-benchmark.md": {
       "executable": false,
@@ -178,7 +178,7 @@
     },
     "docs/operation-ownership.json": {
       "executable": false,
-      "sha256": "bb48e0ea63c8229557342a881f0ad3a405fce47b8a6fa42c793cfe499e6d0e33"
+      "sha256": "d2d8f7d3e220fe7ad26659df9d1908b2f83d973eb6b7b32e1c4a7465d0b8d99a"
     },
     "docs/operations.md": {
       "executable": false,
@@ -190,7 +190,7 @@
     },
     "docs/output-contracts.md": {
       "executable": false,
-      "sha256": "75876deababa450c01da68de1b1a5f37fbc986d839513d339c7161fd86065421"
+      "sha256": "ec5f412ee82138092b350b1a34cc8e5707f54c2e73920183ee5a6f317775ac32"
     },
     "docs/pdb.md": {
       "executable": false,
@@ -198,7 +198,7 @@
     },
     "docs/python-dependency-inventory.json": {
       "executable": false,
-      "sha256": "4e82e5f96c99bcf59e2cc88d814ecc87ededaa3a87bc46ce0636065c1d0a4c55"
+      "sha256": "6fbabad070e1f1ef00447fdec0b85ff18e76c015a67cec36c1bffdc02ab898c0"
     },
     "docs/qtl-records.md": {
       "executable": false,
@@ -210,7 +210,7 @@
     },
     "docs/source-access.md": {
       "executable": false,
-      "sha256": "4260ce87fdede455c12da17e4646041d0e233e7db4c17692c9dc271885c75356"
+      "sha256": "e28961385eb888357a47849b523335f3a1a15d16fe4776ea85abaeb896a04ff2"
     },
     "docs/source-licenses.md": {
       "executable": false,
@@ -226,7 +226,7 @@
     },
     "docs/studies.md": {
       "executable": false,
-      "sha256": "6f403cee8f08a48c1d2c8b164f4c763b92de494edb7cf74e8fef3869853b6325"
+      "sha256": "04d3f58b82abbc4b6b55c62a9108aad1f98db39ce5a7fe1873ad136e1fdabf59"
     },
     "docs/study-derivations.md": {
       "executable": false,
@@ -254,7 +254,7 @@
     },
     "pyproject.toml": {
       "executable": false,
-      "sha256": "3a86be641b7e076ffd5bd696bffbc6d27d69a5091bec0ee4d11d8dcc525e45a8"
+      "sha256": "e6590e7d980caa08df6d109b044cfd53c31c23344b1471452a217ddb54beb597"
     },
     "scripts/adapter-catalog.py": {
       "executable": true,
@@ -262,7 +262,7 @@
     },
     "scripts/adapter_docs.py": {
       "executable": false,
-      "sha256": "e0aa774bd3fda5dfd5775fce8bd61d757afb790cb02028edf4f2622b623f4275"
+      "sha256": "cf203cccab93dd676d23bef60f7fed8ae7ed746f83a99bc2494d7c3998a81a73"
     },
     "scripts/benchmark-adapters.py": {
       "executable": true,
@@ -270,7 +270,7 @@
     },
     "scripts/benchmark-study-algorithms.py": {
       "executable": true,
-      "sha256": "b29a2e9eff27c07a5a43efcb83bf8af6ed3a6426a57c06325b4f31357e96afb9"
+      "sha256": "3237929d0c8cc7d9d5d1c58850be32a40bcca2074e3c837b9fbf0ae05778ad13"
     },
     "scripts/benchmark-study-resources.py": {
       "executable": true,
@@ -314,7 +314,7 @@
     },
     "scripts/onboarding_docs.py": {
       "executable": false,
-      "sha256": "41c437bd2d367b3592f1d8d0dc18ce3eef5005bcdfac01d82505faf8c65cf1b5"
+      "sha256": "ba051847783a8f729916d67462a1a0bb25c97c8924d88de5afd5eace99b43c69"
     },
     "scripts/python-inventory.py": {
       "executable": true,
@@ -326,7 +326,7 @@
     },
     "scripts/qualify-readiness.py": {
       "executable": true,
-      "sha256": "e5a12bc9cad3866476fd2dd0f9be7e4fab85607ef826f526f92273fd93637a24"
+      "sha256": "6491d4d8d443cc46f12b94bbb9bbd3f8b94666deb98f5e6569e7b3c1ceb01dd3"
     },
     "scripts/reference-statistics.R": {
       "executable": false,
@@ -342,7 +342,7 @@
     },
     "scripts/release-exceptions.json": {
       "executable": false,
-      "sha256": "18138aa8bb5a089b68c8f410c4eb7fa7029ad35480b99df467497abd9539cec9"
+      "sha256": "708edc0e3c2fe14f21ff428070cf22bc7f44e830173eb40af26594be5932d6b6"
     },
     "scripts/scan-security.py": {
       "executable": true,
@@ -358,11 +358,11 @@
     },
     "server.json": {
       "executable": false,
-      "sha256": "2f2381e3d8bd9c7e6e17f8fac5e6008062b04836a6de6ae76b1a2a5cb5aec2c6"
+      "sha256": "061c9bb1a4bd14e0883f9b1f190305cb2ebd66833583f97d587fb9bffc451a5c"
     },
     "servers/python/antibody-registry/README.md": {
       "executable": false,
-      "sha256": "99166fe782491c8580fb2b0a5d40b81b2324f5c7286181691216582bdefca206"
+      "sha256": "3b81748723c5b043e642ee0b305b57d05c783209e74b4dbcea77ab9bd38d6bc7"
     },
     "servers/python/antibody-registry/antibody_registry/__init__.py": {
       "executable": false,
@@ -378,7 +378,7 @@
     },
     "servers/python/bio-ontology-mcp/README.md": {
       "executable": false,
-      "sha256": "7325efe6be8c776ae605bb89d7247697bcd44ecf59d18dad48ac9ad4953ff16b"
+      "sha256": "134cdb0c0014b290d3d5c927d2f49d7f14ca7411f82adc0520fa5234a3311f8c"
     },
     "servers/python/bio-ontology-mcp/src/bio_ontology_mcp/__init__.py": {
       "executable": false,
@@ -390,7 +390,7 @@
     },
     "servers/python/chembl-mcp/README.md": {
       "executable": false,
-      "sha256": "7ef085eac4ac1644382293a0c87b5b928514b43d89cfdb54a7c09607ac7c22e5"
+      "sha256": "897a7680acb1a335449d1b1098b401fc53d11beee785a05d60f8c2ef8251f221"
     },
     "servers/python/chembl-mcp/chembl_mcp/__init__.py": {
       "executable": false,
@@ -406,7 +406,7 @@
     },
     "servers/python/clinical-trials-mcp/README.md": {
       "executable": false,
-      "sha256": "9b43b2be6a74a2b3a20d594b998c88b7fcad66a03f832ce144a7133e37d9abf8"
+      "sha256": "cab8dd6305a84b3c3658c87fbe3b05ca612af9193a58e9b18f4dbbf17c09e1e9"
     },
     "servers/python/clinical-trials-mcp/clinical_trials_mcp/__init__.py": {
       "executable": false,
@@ -442,7 +442,7 @@
     },
     "servers/python/ensembl-mcp/README.md": {
       "executable": false,
-      "sha256": "af67f0d389f4cfc867364cbade8fb7e3a3424253588639708fdbb07336ff6545"
+      "sha256": "04c59814cdb438bcb9857f6fa31a93aab97e877b0d774f423c656f734973a321"
     },
     "servers/python/ensembl-mcp/ensembl_mcp/__init__.py": {
       "executable": false,
@@ -450,7 +450,7 @@
     },
     "servers/python/ensembl-mcp/ensembl_mcp/contracts.py": {
       "executable": false,
-      "sha256": "346ab95675efb5892e40cce7541ab389079ea157eb1af5f77d076cd432deff16"
+      "sha256": "d2c33696fd13719807c1ff5d68386bd58f39a6d2109804b16113f7e8a1935d75"
     },
     "servers/python/ensembl-mcp/ensembl_mcp/server.py": {
       "executable": false,
@@ -458,7 +458,7 @@
     },
     "servers/python/gtex/README.md": {
       "executable": false,
-      "sha256": "03d408cdc67569ae4b530a0fe76e323091ce4fbd7d03e60b8ba721ee84d6628c"
+      "sha256": "b8528b63f0f81f8eff0714d483cec8b7d2e26d9f8deb05aa40ea053ee3822e49"
     },
     "servers/python/gtex/src/gtex_mcp/__init__.py": {
       "executable": false,
@@ -470,15 +470,15 @@
     },
     "servers/python/gtex/src/gtex_mcp/contracts.json": {
       "executable": false,
-      "sha256": "00ab64e64f8466244b6fb3e3273aa9916231deb4609b92ecf53e8a758afd65d0"
+      "sha256": "6763f8539c67f5e823c698cba3e01995345be7e0f4af02df6e3ecf555524767a"
     },
     "servers/python/gtex/src/gtex_mcp/contracts.py": {
       "executable": false,
-      "sha256": "3f8c815af6d729da969d45ede798076e043f7f5126e788cb3e79afd533732856"
+      "sha256": "7ba06bd0c7537ffe1ae8df2bdc209326085f17e3e2692c16a785a1f030927e5b"
     },
     "servers/python/gtex/src/gtex_mcp/gtex_client.py": {
       "executable": false,
-      "sha256": "f00bc004f6b4264769b4f5b13057ac4d78c9460cc7607235ef4ccd0283e57e7a"
+      "sha256": "c14bdac539f14de01465338a41118d990ced384d8dd21024d2999dc2873d061d"
     },
     "servers/python/gtex/src/gtex_mcp/identity.py": {
       "executable": false,
@@ -494,11 +494,11 @@
     },
     "servers/python/gtex/src/gtex_mcp/unified.py": {
       "executable": false,
-      "sha256": "fad219b4cfd1fe2906e9f26834838303c1323c892f20a9eb95f638f706b74f15"
+      "sha256": "d1dee0f0f932dd8e7eb2e37dd93b610fa62439a5fb13a6536b9241b706ad66ca"
     },
     "servers/python/mychem/README.md": {
       "executable": false,
-      "sha256": "f31cba036051ef8cd2aed06a6ab8d916a1d7c6a01dda4da8df93c851a72e2032"
+      "sha256": "5e3c5c0499f616e2f1123893d71312bf3fa6e5110e908a191d0426d215c31f99"
     },
     "servers/python/mychem/src/mychem_mcp/__init__.py": {
       "executable": false,
@@ -514,7 +514,7 @@
     },
     "servers/python/mydisease/README.md": {
       "executable": false,
-      "sha256": "63f9922a070dd3214c6c494d20fd362214e08a00e68c54a1adfcd8800ac45dec"
+      "sha256": "99963eaa6d0f29582c85477682924c5df1a9a6b1fe66fae6d9155cc563431a34"
     },
     "servers/python/mydisease/src/mydisease_mcp/__init__.py": {
       "executable": false,
@@ -526,11 +526,11 @@
     },
     "servers/python/mydisease/src/mydisease_mcp/server.py": {
       "executable": false,
-      "sha256": "d5f2e549f344d143e011be4389c746ff516783cf4f2b3ecadb1a21fc2ba0c745"
+      "sha256": "18757b824699cbc9bb2249560c9cd21ee0816f3fc2c5bce52d824110834d9b3e"
     },
     "servers/python/mygene/README.md": {
       "executable": false,
-      "sha256": "8e3cd00510865c72a427681bc05d53658efcc0f4f9d30035573e9444dff6feeb"
+      "sha256": "b5e657517e959444a6d29a3b128c0776462181dc40b858d6d551d2f14e0af906"
     },
     "servers/python/mygene/src/mygene_mcp/__init__.py": {
       "executable": false,
@@ -546,7 +546,7 @@
     },
     "servers/python/ncbi-mcp/README.md": {
       "executable": false,
-      "sha256": "697016960376e7446d67e51c17173e9be44f260b57d42595267a30fa758c6236"
+      "sha256": "fca0c98c5d36cb18a5bf69e3da35d04be4439e9498c3de19e7c8d9bcb6735cee"
     },
     "servers/python/ncbi-mcp/ncbi_mcp/__init__.py": {
       "executable": false,
@@ -578,7 +578,7 @@
     },
     "servers/python/openfda-mcp/README.md": {
       "executable": false,
-      "sha256": "a8451e065d2ebf7b5f473a155d1697e343689ce1e04a560b5f213cf7cb2cfc45"
+      "sha256": "f0d339c21c06a57ff0d04982183f06a34cd83eb507cd2830ddf2fa797f462fe9"
     },
     "servers/python/openfda-mcp/openfda_mcp/__init__.py": {
       "executable": false,
@@ -594,7 +594,7 @@
     },
     "servers/python/opentargets/README.md": {
       "executable": false,
-      "sha256": "24096a8b3a9f53641ddc0d25d05572d0cbe230614cc56c007a7c7efe050034dc"
+      "sha256": "5bca79d145c4e3068f7632b703a9ff73adbf114b62e613bf503d5fa06f4a5a35"
     },
     "servers/python/opentargets/src/opentargets_mcp/__init__.py": {
       "executable": false,
@@ -642,7 +642,7 @@
     },
     "servers/python/pdb-mcp/README.md": {
       "executable": false,
-      "sha256": "ace97690a201e7bdb9d78533d6ee9b7c4a20af821355e7f1e8371ac41d7546c8"
+      "sha256": "5bb7b19bff028d493b9cd9b70d475a8e28989e8efb681154966a0e5be53df2cb"
     },
     "servers/python/pdb-mcp/pdb_mcp/__init__.py": {
       "executable": false,
@@ -662,7 +662,7 @@
     },
     "servers/python/protein-atlas-mcp/README.md": {
       "executable": false,
-      "sha256": "07f8b6209e62d6eeceed346b55a625be761f02f423e113b547b9a3c0dc58889e"
+      "sha256": "9f0a42c5075bb6f7c5dde1690ab0c1a43ba727d98ea35af9d5cc864c6a3a09db"
     },
     "servers/python/protein-atlas-mcp/protein_atlas_mcp/__init__.py": {
       "executable": false,
@@ -674,7 +674,7 @@
     },
     "servers/python/reactome-mcp/README.md": {
       "executable": false,
-      "sha256": "7069eb05855b59eccefe2421a66af7a06defe0b5920c434bc67751e532f56ed4"
+      "sha256": "ff452330e406a6c2d24611acd921c3eeaa21e4c36036a84b83a531be219c5c32"
     },
     "servers/python/reactome-mcp/reactome_mcp/__init__.py": {
       "executable": false,
@@ -690,7 +690,7 @@
     },
     "servers/python/surechembl-mcp/README.md": {
       "executable": false,
-      "sha256": "81fd8c341f6599116969bab655215330fca77a36f3aec4c94e7dfed7a57a87d9"
+      "sha256": "90fe13502900b51ec9c58f259fd725aa52ad8520a7d23f2997190af57af501ba"
     },
     "servers/python/surechembl-mcp/surechembl_mcp/__init__.py": {
       "executable": false,
@@ -706,7 +706,7 @@
     },
     "servers/python/uniprot-mcp/README.md": {
       "executable": false,
-      "sha256": "d8a6921ced4f2752ffc0e2b032a0f0fe322447b031858f6eac1e03f688a1209c"
+      "sha256": "d6c7a50735d06d59a4ccd5bb6b0ee93ff9ec4916c44bf2538418342a867a0157"
     },
     "servers/python/uniprot-mcp/uniprot_mcp/__init__.py": {
       "executable": false,
@@ -726,7 +726,7 @@
     },
     "src/biomedmcp/__init__.py": {
       "executable": false,
-      "sha256": "076ccf7ded9c607d827d4dd6ee7ef2b1a2d608459e53ff3e67c6234630fbc036"
+      "sha256": "f9db695adab0f46c3fa800adb77be1579af2055bb6640cbbba1ee40cd844ea1e"
     },
     "src/biomedmcp/adapters.py": {
       "executable": false,
@@ -738,7 +738,7 @@
     },
     "src/biomedmcp/auth_branding.py": {
       "executable": false,
-      "sha256": "cd0263eac5e05df5203370024308f27504a35697f8fd4e7f1a4803b08f780595"
+      "sha256": "6875048b101b5aceaf759dd52349984556acac85cfc71e47a0c2058ee869f5d1"
     },
     "src/biomedmcp/canary.py": {
       "executable": false,
@@ -750,7 +750,7 @@
     },
     "src/biomedmcp/cli.py": {
       "executable": false,
-      "sha256": "a3664e70a5692146cf27c8ee5b8d2cb0cde7d4525a15785f990a62dedc418ff6"
+      "sha256": "5dd67960a0a70410386a0f6f85886095a6166729e2d12867462a5fc52ee21f68"
     },
     "src/biomedmcp/content_boundary.py": {
       "executable": false,
@@ -758,7 +758,7 @@
     },
     "src/biomedmcp/contracts.py": {
       "executable": false,
-      "sha256": "0cba8c7972aa8cdb9cd514856413e6d610c9d35f86cc7c3c504cdfa936a81f7a"
+      "sha256": "746f29b71a5c6e14bcccc2131f95a8e66514f0f4c61696c431617e1d06f30e1d"
     },
     "src/biomedmcp/data/demo/NOTICE.md": {
       "executable": false,
@@ -806,15 +806,19 @@
     },
     "src/biomedmcp/dispatch.py": {
       "executable": false,
-      "sha256": "6b698d09a562cf2800a54a64e45fe6dc98a2fb0a8d282c7927b79dd531c8d4fb"
+      "sha256": "e4639c4ae2a126e697920cddf60d56a9f385eb890bc8842e20d5e0d6a8e6fd9b"
     },
     "src/biomedmcp/domain.py": {
       "executable": false,
-      "sha256": "3cf1d5c9eaa9123d3ef153617261311fa7c219fe4b7502232ef095f54cfaa7d1"
+      "sha256": "f1a4d4602c9b7c8374f11baf99dd5754e5785f1610fb6e72f122d3aadcb2f307"
+    },
+    "src/biomedmcp/dossier_view.py": {
+      "executable": false,
+      "sha256": "97f0f498ec5702bee9bbde3bb4f571c63c42fa883f01c41939ae9b6ac1bd1462"
     },
     "src/biomedmcp/errors.py": {
       "executable": false,
-      "sha256": "f8a5df318695dce9eeb238aa72d59aec88d1bd4e16997c40259c19ef19456467"
+      "sha256": "2f85c24b92a847ab12612939c145e08d9cddb0e14dbfe61e96d882a9624c0c8e"
     },
     "src/biomedmcp/evidence.py": {
       "executable": false,
@@ -822,7 +826,7 @@
     },
     "src/biomedmcp/examples.py": {
       "executable": false,
-      "sha256": "02ad1abcb44c1a288de8aa055f80b9ae80009f63e1322d8f07e3701b34fcc8fb"
+      "sha256": "bf543bfd02ff4880c871f0c972dda71fe53d1c865849fcd75261f73ed5b582e3"
     },
     "src/biomedmcp/expression_records.py": {
       "executable": false,
@@ -830,7 +834,7 @@
     },
     "src/biomedmcp/extensions.py": {
       "executable": false,
-      "sha256": "124aaea5a5da1b3e4b71dcc49408afbebcfae26211115bd9e1713d2222f28dce"
+      "sha256": "d8e53a540047154e106a60cecd1631b544b478f686cfc0de97c3fb970bb9cce5"
     },
     "src/biomedmcp/hpa_records.py": {
       "executable": false,
@@ -850,7 +854,7 @@
     },
     "src/biomedmcp/logging_safety.py": {
       "executable": false,
-      "sha256": "c549ed430337e67ffd2d9641c4288dbe60a8f808b9d8125c92093d071c7bf624"
+      "sha256": "f6f6e2b4973560a58ed51a151ae31dfc91f483af51d1d98c1ae004b4005fa6d7"
     },
     "src/biomedmcp/mcp/__init__.py": {
       "executable": false,
@@ -866,11 +870,11 @@
     },
     "src/biomedmcp/mcp/server.py": {
       "executable": false,
-      "sha256": "0672e8492a2b4a81df7d2e9300e02ecbd6d8b560e1650de19c5b8a419b77a496"
+      "sha256": "0ffcea827fc49d7fc88f3886cd10c3ff2c4aa450488b742f9dafab3ac906355a"
     },
     "src/biomedmcp/native/__init__.py": {
       "executable": false,
-      "sha256": "4ff5e1d4c5c538880c83c2c8a6100507f64498f57b2aaf674680c4ab71bb1cc1"
+      "sha256": "2735e62620230f38aa815b0549460f6789a5e38ef92c6e0a2efc8f7eda8e2dcc"
     },
     "src/biomedmcp/native/alphamissense.py": {
       "executable": false,
@@ -886,7 +890,7 @@
     },
     "src/biomedmcp/native/catalog.py": {
       "executable": false,
-      "sha256": "20d2bdb1f0562630d693b4b4a4a630a0fa7b6ed04957ab7f690cdbfb8b2b38af"
+      "sha256": "3d7c61c892d5a26684df7ceac04d2c57957d16a8269fe5f71baa68256e54c1ca"
     },
     "src/biomedmcp/native/civic.py": {
       "executable": false,
@@ -908,6 +912,10 @@
       "executable": false,
       "sha256": "4b3ba379ca3f540724707592274f1dbf653dbef22b44564dd629388fbe57e69e"
     },
+    "src/biomedmcp/native/disease_identity.py": {
+      "executable": false,
+      "sha256": "dc3dccfa6d5ce7b30740c61a90c6a45fa10aade976f803c3d88c373bdc471954"
+    },
     "src/biomedmcp/native/eve.py": {
       "executable": false,
       "sha256": "c9b844877b602307fb3acc7a58a06b20508de5f8dbb2ec888d0261d18b5db60d"
@@ -926,7 +934,7 @@
     },
     "src/biomedmcp/native/http.py": {
       "executable": false,
-      "sha256": "9819703e973cdd3756a5a38c1afeb215b9c5bf50a41f02d8f45e9a78633ef0e1"
+      "sha256": "f764ca7d57d115a9b886dfb06d960e8d40bf7d4c171bfab35a93f3bbb121b053"
     },
     "src/biomedmcp/native/identity.py": {
       "executable": false,
@@ -942,7 +950,7 @@
     },
     "src/biomedmcp/native/literature.py": {
       "executable": false,
-      "sha256": "a8fa141561c2d328973dd74760c2fad8c4466c36a54765cbadb6f36140c822e1"
+      "sha256": "14a7234d6763910b6e059a8e7057127d06923029604225c58f7a1449ebce26ee"
     },
     "src/biomedmcp/native/monarch.py": {
       "executable": false,
@@ -990,7 +998,7 @@
     },
     "src/biomedmcp/native/providers.py": {
       "executable": false,
-      "sha256": "fb9a5c2a44fb8b3f1feed4d0ec0996e518d3c49b4c28e1f9acdbbf1893736f89"
+      "sha256": "4c744606161f2ef9a106db0d83b7bd12546dcc3ff22ab726e9d0edf7638b2344"
     },
     "src/biomedmcp/native/regulatory.py": {
       "executable": false,
@@ -1030,7 +1038,7 @@
     },
     "src/biomedmcp/offline-qualification.json": {
       "executable": false,
-      "sha256": "de7f9040dda995cb065496d8daa69015cc95174111b855653d4958ad9fbcaae9"
+      "sha256": "3e7a645f5ee0c443989a52d1998d1e8c7dcd0a7e0ed59f861ea831ea6c137ce8"
     },
     "src/biomedmcp/output_contracts.py": {
       "executable": false,
@@ -1050,7 +1058,7 @@
     },
     "src/biomedmcp/public_catalog.py": {
       "executable": false,
-      "sha256": "da27ad45677ef8dd7685ca66e41c68a62b9e080d8456e59c3df2d2aedcec5cc4"
+      "sha256": "a3598b0c37d88a13b1cc815277fbd6c24e3dc1d00a9ed73967c88c4e64679fb4"
     },
     "src/biomedmcp/qtl_records.py": {
       "executable": false,
@@ -1062,7 +1070,7 @@
     },
     "src/biomedmcp/record_schemas.py": {
       "executable": false,
-      "sha256": "d131c9bde2d8d289e8d6ed205b2b42300d68a57819e92ca538372012dc1f1222"
+      "sha256": "6fdb173a305f7b6ffa9bfe05985f672550d314cdc6448c3f3ecfe1feb20a8f05"
     },
     "src/biomedmcp/recovery.py": {
       "executable": false,
@@ -1098,7 +1106,7 @@
     },
     "src/biomedmcp/source_licensing.py": {
       "executable": false,
-      "sha256": "433edf82577f96fbee3deaf521ef798101055975fb4da0d1e05b61913a1ce481"
+      "sha256": "7afb01ca7f9457abad6a42f965dac0cec18e80d4b832755b616de2c3ea091b94"
     },
     "src/biomedmcp/source_policy.py": {
       "executable": false,
@@ -1106,7 +1114,7 @@
     },
     "src/biomedmcp/studies.py": {
       "executable": false,
-      "sha256": "8470d231d49f7d59d465ec20c01570237f0f8f725914c9dceb13b63cf64eb832"
+      "sha256": "339099050c0d841b8e764e74a215154048a281503d6e28fe1a27f3686f168724"
     },
     "src/biomedmcp/study_derivations.py": {
       "executable": false,
@@ -1354,7 +1362,7 @@
     },
     "tests/tooling/test_study_algorithm_benchmark.py": {
       "executable": false,
-      "sha256": "9382115b13c41cb0aa43cf918c61312afae1605c9501d3b788c3abffd04f78d5"
+      "sha256": "18c604df6ce259a8c26f914e3b846bf978e2d613c3009184da217f634fef512d"
     },
     "tests/tooling/test_study_resource_benchmark.py": {
       "executable": false,
@@ -1436,6 +1444,14 @@
       "executable": false,
       "sha256": "8acd7522df5d4f97a1defae8dc9caebc4da151a11b2e119fdd2897854ecf4d9f"
     },
+    "tests/unit/catalog/test_directory_readiness.py": {
+      "executable": false,
+      "sha256": "9bbe49b4155569ae06cd9ecddb0ac6bccf1cc8426aac9bae40e05537f5dabfd2"
+    },
+    "tests/unit/catalog/test_dossier_view.py": {
+      "executable": false,
+      "sha256": "b01dc634e5e1534559d407d50369816ebcfe196a8c39b2ec235c0b67e2eec579"
+    },
     "tests/unit/catalog/test_example_requests.py": {
       "executable": false,
       "sha256": "0002598663f3d60938099fe8fac16ee530eb0d5655da363646972bf89cf03932"
@@ -1490,7 +1506,7 @@
     },
     "tests/unit/records/test_dossier_evidence.py": {
       "executable": false,
-      "sha256": "73714f7efcd65949a9a095c0c4414713eb67b6273cb53e2ccbde7eebaebc6a33"
+      "sha256": "cff2de0f8e0d32db64711f0650957dd878d6700601eb18a5e6c781d12833a1f6"
     },
     "tests/unit/records/test_evidence_receipts.py": {
       "executable": false,
@@ -1506,11 +1522,11 @@
     },
     "tests/unit/records/test_native_entities.py": {
       "executable": false,
-      "sha256": "e69e9ec3193f745bd857e01f3524abea8c929a0044b34ff6134717077f402d78"
+      "sha256": "36dbf52ecabaabb6a36bcfb34c314c38ff7cf3194f270cd6c2177cd7aadfc54a"
     },
     "tests/unit/records/test_native_literature.py": {
       "executable": false,
-      "sha256": "cf32b2f7e65f37a0759d19f6fec7c737cf8806a75192e617989eded8960c7ccd"
+      "sha256": "422ebf5587ea717f49e172d518d1d4452c4d499c5c8991a1a975d8d634bc0571"
     },
     "tests/unit/records/test_native_response_shapes.py": {
       "executable": false,
@@ -1532,6 +1548,10 @@
       "executable": false,
       "sha256": "d7a1fb33d83d3482b82ce2c98439a14769601c1a3c58fca1d72c6ae934eaea18"
     },
+    "tests/unit/records/test_reported_query_regressions.py": {
+      "executable": false,
+      "sha256": "65b80bc0970d0a2a0da1545298bbb3a4002b196442cc43468e3406dc6fcc7e5b"
+    },
     "tests/unit/records/test_schema_compaction.py": {
       "executable": false,
       "sha256": "9cf1b2376a60a7864a647a12b3aa34ad0fa947552d3371e75418872c4ccff8c5"
@@ -1542,7 +1562,7 @@
     },
     "tests/unit/records/test_typed_expression_records.py": {
       "executable": false,
-      "sha256": "187bc542af64e1f35ca2272d947460222e48065173a46e189d2809dbf23378b7"
+      "sha256": "4800b333454d9bb4ffc27f403a7dc530deb4c33cc718b4addb4ca5044274cb92"
     },
     "tests/unit/records/test_typed_literature_records.py": {
       "executable": false,
@@ -1554,19 +1574,19 @@
     },
     "tests/unit/records/test_typed_population_records.py": {
       "executable": false,
-      "sha256": "ae47de1de55fbabe8b0282ce304490dd4159dae9a1dcdd18faf689775fbbae56"
+      "sha256": "111c2d8e29cb58bbdbb1e1670799420f1752dd30b9e7225845b952ccc1d463fd"
     },
     "tests/unit/records/test_typed_qtl_records.py": {
       "executable": false,
-      "sha256": "cf086b64a31dc6d90cbe14e3db9da13f35c778776c26d2693ed5f8d6498e76fd"
+      "sha256": "c90200ca07994d5a5c476bcecb03eacf3c07e2cfb6053bd302b08355224fde6b"
     },
     "tests/unit/records/test_typed_study_derivations.py": {
       "executable": false,
-      "sha256": "9d961603bf9a3b3f6ee06e0bcd57696f3f2c7413fc39511147572445b77b7cfc"
+      "sha256": "3972ab75c5db90ef380461023de0d4102a7fffd19a761a2959295ecf4515b782"
     },
     "tests/unit/records/test_typed_study_records.py": {
       "executable": false,
-      "sha256": "1cccbcdc8180b143dfc107235913e6bc48eed34334558e339aaf5cef9d00f7c4"
+      "sha256": "2ad7227a28ace190560ebb8190bc82024192d06a948d28512444d09d8a2e5604"
     },
     "tests/unit/records/test_typed_trial_records.py": {
       "executable": false,
@@ -1576,13 +1596,17 @@
       "executable": false,
       "sha256": "6aac765ba615b9ed8a9d6a8707951bc8c1d09a739ebf7300c1992803039cee77"
     },
+    "tests/unit/runtime/test_access_log_redaction.py": {
+      "executable": false,
+      "sha256": "79e2f6f0a104e9bca7b84682474764d31f3de1bd63bb5e1ab3be34c86cdfbec9"
+    },
     "tests/unit/runtime/test_anonymous_pagination.py": {
       "executable": false,
       "sha256": "613c70d510449c8bf2834a3a9fb142b52712c69fd9292cb4832ee588dfc2f8ce"
     },
     "tests/unit/runtime/test_auth_branding.py": {
       "executable": false,
-      "sha256": "25fa9aeb09562a31708b5f803d657a425ef826d44ab07a9d813c3563cbdb75e8"
+      "sha256": "0d1036ede714ee24d3d06c279b19e064c8c7c67e3692adbc1d6a508c1d5645c0"
     },
     "tests/unit/runtime/test_bulk_redaction.py": {
       "executable": false,
@@ -1670,7 +1694,7 @@
     },
     "tests/unit/runtime/test_transport_retries.py": {
       "executable": false,
-      "sha256": "dcc03abe256f0720b68dd94b0c6e0a3396134c428652b9b08423118b0bfd0e88"
+      "sha256": "17e16393c1bc4f70afa21d3dbd5d22c43b49e4149151142118eaa77c15d25503"
     },
     "tests/unit/sources/test_alphamissense.py": {
       "executable": false,
@@ -1686,7 +1710,7 @@
     },
     "tests/unit/sources/test_civic_responses.py": {
       "executable": false,
-      "sha256": "456405054b384f1f0ad6abbe2d59b2d7ec0443dadb7971fe87741f689bc3cdbc"
+      "sha256": "1b19045c15f450f6b74785b0da9bc0191edd41ca5bc7acaf2f40f50ec569255d"
     },
     "tests/unit/sources/test_clingen_responses.py": {
       "executable": false,
@@ -1710,7 +1734,7 @@
     },
     "tests/unit/sources/test_ensembl_genome_contracts.py": {
       "executable": false,
-      "sha256": "7cd78d604ba3650b817828336e042344bf8fdf1d0c3b76405e5f5ffed62be455"
+      "sha256": "d1d57f559e66d1595d019de38e1ab4704c0f7fea6744974a89acbd78371b9604"
     },
     "tests/unit/sources/test_eve.py": {
       "executable": false,
@@ -1746,7 +1770,7 @@
     },
     "tests/unit/sources/test_gtex_responses.py": {
       "executable": false,
-      "sha256": "9038a00015f31333fb7261592cacaf1e33a5934d3697fcf5b4c206bf08cc5ed7"
+      "sha256": "103f7a362f6d4944396cf18c3e0fa4fef60dcf17df871b1e8cd9c562dc991d12"
     },
     "tests/unit/sources/test_gwas_responses.py": {
       "executable": false,
@@ -1762,7 +1786,7 @@
     },
     "tests/unit/sources/test_monarch_responses.py": {
       "executable": false,
-      "sha256": "6982170351c287033373adeca08bfded48fe3650c3313ef1d53dc1b18a15910e"
+      "sha256": "1dfbbe7cc6d83acb79a325aa65454a362ac9046e28096d531416b00733a26b9c"
     },
     "tests/unit/sources/test_myvariant_responses.py": {
       "executable": false,
@@ -1818,7 +1842,7 @@
     },
     "tests/unit/sources/test_pmc_fulltext_fallback.py": {
       "executable": false,
-      "sha256": "852f355b5e50ee6a3e873f831c1ceeaacc1209cd97f633156163a2487673493a"
+      "sha256": "74541542b6a08220a7ae5df7ccb4bf3abdb807efbb649b34e1cb762e3a95861a"
     },
     "tests/unit/sources/test_pubmed_search_parity.py": {
       "executable": false,
@@ -1890,7 +1914,7 @@
     },
     "tests/unit/studies/test_study_metadata_contract.py": {
       "executable": false,
-      "sha256": "1c6871d0d37a8441edd1ac32612103b6ac2ef8d45ffc36836f509c65d057c9fb"
+      "sha256": "6b3e8ab60f04a5d4a29a6808d0e96f947463e6fe495382a37970bef9ba7898dc"
     },
     "tests/unit/studies/test_study_missingness.py": {
       "executable": false,
@@ -1914,10 +1938,10 @@
     },
     "uv.lock": {
       "executable": false,
-      "sha256": "360f780dd531836bc703d05647fa8d60b6ad060c051865424ea672a8353ad913"
+      "sha256": "02414a15493b7219633c054f93a688fab7d5e36f7937e5d0b5747476482e0ae1"
     }
   },
   "format": 1,
   "publication_ready": true,
-  "tree_sha256": "4067eae97faeedff3d7b04ed1cff0e57461a0a4b0d559e3cb975ab6f81bbcd26"
+  "tree_sha256": "187600b217c79ad23af7a14f933456ac35beb2d81dc690912291ba36af1d93f1"
 }

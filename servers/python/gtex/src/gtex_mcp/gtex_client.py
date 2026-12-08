@@ -99,11 +99,14 @@ class GTExClient:
         gene_id: str,
         dataset_id: str = DEFAULT_DATASET_ID,
         *,
+        tissue_id: str | None = None,
         page: int = 0,
         limit: int | None = None,
     ) -> dict[str, Any]:
-        """Get median gene expression across tissues."""
+        """Get provider tissue medians, optionally restricted to one tissue."""
         params = {"gencodeId": gene_id, "datasetId": dataset_id}
+        if tissue_id is not None:
+            params["tissueSiteDetailId"] = tissue_id
         return await self._make_request(
             self.endpoints["median_gene_expression"],
             params={**params, "page": page, **({"itemsPerPage": limit} if limit is not None else {})},

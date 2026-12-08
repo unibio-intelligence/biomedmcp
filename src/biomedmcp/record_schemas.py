@@ -8,7 +8,7 @@ from pydantic import Field, TypeAdapter
 
 from .errors import ResearchError
 
-FAMILIES = ("literature", "trial", "variant", "expression", "study")
+FAMILIES = ("literature", "trial", "variant", "expression", "qtl", "study", "study_derived")
 
 
 @cache
@@ -44,6 +44,14 @@ def _record_schema(family):
                 Field(discriminator="record_type"),
             ]
         )
+    elif family == "qtl":
+        from .qtl_records import PUBLIC_QTL_RECORDS
+
+        adapter = PUBLIC_QTL_RECORDS
+    elif family == "study_derived":
+        from .study_derivations import DERIVED_RECORDS
+
+        adapter = DERIVED_RECORDS
     else:
         raise ResearchError("invalid_parameters", "Unknown scientific record family.")
     schema = adapter.json_schema()

@@ -109,7 +109,9 @@ async def test_actual_mcp_exposes_inspectable_schema_and_receipted_measurements(
         capabilities = (
             await client.call_tool_mcp("get_capabilities", {"source": "study"})
         ).structured_content
-        schema = capabilities["record_schemas"]["study_measurements"]
+        schema = json.loads(
+            (await client.read_resource(capabilities["record_schema_resources"]["study_measurements"]))[0].text
+        )
         jsonschema.Draft202012Validator.check_schema(schema)
         result = await client.call_tool_mcp(
             "analyze_study",

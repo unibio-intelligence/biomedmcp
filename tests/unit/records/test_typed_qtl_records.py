@@ -327,9 +327,10 @@ async def test_conflicting_acquired_associations_keep_independent_hashes_and_row
     state["pages"]["/association/singleTissueEqtl"] = {0: page(rows, size=2)}
     async with Client(create_server(service=service)) as client:
         result = (await client.call_tool("get_record", arguments("eqtl"))).structured_content
-        schema = (await client.call_tool("get_capabilities", {"source": "gtex"})).structured_content[
-            "record_schemas"
+        uri = (await client.call_tool("get_capabilities", {"source": "gtex"})).structured_content[
+            "record_schema_resources"
         ]["qtl"]
+        schema = json.loads((await client.read_resource(uri))[0].text)
     data = result["sections"]["eqtl"]["data"]["data"]
     assert [r["nes"] for r in data] == [-0.5, 0.5]
     assert [r["source_record_sha256"] for r in data] == [digest(r) for r in rows]

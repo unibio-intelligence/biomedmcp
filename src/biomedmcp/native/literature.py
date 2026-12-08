@@ -8,6 +8,7 @@ import math
 import os
 import re
 from collections import Counter
+from datetime import date
 
 from pydantic import ValidationError
 
@@ -148,6 +149,35 @@ def normalize_epmc(row):
     )
 
 
+def validate_epmc_filters(rows, filters):
+    """A successful provider response must still honor the requested constraints."""
+    for row in rows:
+        if not isinstance(row, dict):
+            invalid_shape()
+        publication_types = row.get("pubTypeList")
+        if publication_types is not None and not isinstance(publication_types, dict):
+            invalid_shape()
+        types = (publication_types or {}).get("pubType", [])
+        if not isinstance(types, list):
+            invalid_shape()
+        if filters.get("no_preprints") and (
+            row.get("source") == "PPR"
+            or isinstance(types, list) and any(str(t).casefold() in {"preprint", "preprints"} for t in types)
+        ):
+            raise ResearchError("invalid_source_response", "Europe PMC returned an excluded preprint; no absence can be inferred.")
+        if filters.get("open_access") and epmc_flag(row.get("isOpenAccess")) is not True:
+            raise ResearchError("invalid_source_response", "Europe PMC did not establish the requested open-access constraint.")
+        if filters.get("date_from") or filters.get("date_to"):
+            try:
+                published = date.fromisoformat(row["firstPublicationDate"])
+                lower = date.fromisoformat(str(filters.get("date_from") or "1800-01-01"))
+                upper = date.fromisoformat(str(filters.get("date_to") or "3000-01-01"))
+                if not lower <= published <= upper:
+                    raise ValueError()
+            except (KeyError, ValueError, TypeError):
+                raise ResearchError("invalid_source_response", "Europe PMC did not honor the requested publication-date range.") from None
+
+
 def rank_articles(rows, query, mode="hybrid", sort="relevance", limit=25, *, retain_overflow=False):
     merged = deduplicate_articles(rows)
     tokens = set(re.findall(r"\w+", query.casefold()))
@@ -275,10 +305,7 @@ class Literature:
                 clauses.append(
                     f"FIRST_PDATE:[{filters.get('date_from') or '1800-01-01'} TO {filters.get('date_to') or '3000-01-01'}]"
                 )
-            if filters.get("sort") == "date":
-                clauses.append("sort_date:y")
-            if filters.get("sort") == "citations":
-                clauses.append("sort_cited:y")
+            sort = {"date": "FIRST_PDATE_D desc", "citations": "CITED desc"}.get(filters.get("sort"))
             if offset and not continuation:
                 raise ResearchError("unsupported_cursor", "Europe PMC requires its returned cursor mark.")
             value = await self.http.get(
@@ -289,9 +316,12 @@ class Literature:
                     "resultType": "core",
                     "pageSize": limit,
                     "cursorMark": continuation or "*",
+                    **({"sort": sort} if sort else {}),
                 },
             )
-            rows = [normalize_epmc(r) for r in collection(value, ("resultList", "result"))]
+            raw_rows = collection(value, ("resultList", "result"))
+            validate_epmc_filters(raw_rows, filters)
+            rows = [normalize_epmc(r) for r in raw_rows]
             token = value.get("nextCursorMark")
             total = numeric_total(value.get("hitCount"))
             exhausted = not token or token == (continuation or "*") or not rows

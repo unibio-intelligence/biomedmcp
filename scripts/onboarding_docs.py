@@ -82,5 +82,16 @@ def matrix_markdown():
         "",
         'To check a source\'s setup, run `biomedmcp diagnose \'{"source":"bio-ontology"}\'`. It tells you whether a setting is missing or the source failed to load. For fixes, see the [connection guide](connect.md) and [study guide](studies.md).',
         "",
+        "## Released routes for related evidence",
+        "",
+        "| Evidence needed | Route |",
+        "| --- | --- |",
+        "| Cancer variant evidence | Use `get_variant_evidence` with the `civic` and `clinvar` sections. Supply an exact gene and protein change for CIViC. |",
+        "| Target–disease associations | Use `get_record` for a gene with the `diseases` section, which is backed by Open Targets. |",
+        "| Population frequencies | Use the `population` section of `get_variant_evidence` with an exact `chr:position:ref:alt` coordinate and assembly. |",
+        "| Chemistry-linked patent metadata | Use `search_records` for the `patent` entity with `filters.source` set to `surechembl`. Results cover compound annotations and bibliographic facts. |",
+        "",
+        "Inspect the source and section outcomes before drawing conclusions. These routes have their own coverage and evidence definitions.",
+        "",
     ]
     return "\n".join(rows)

@@ -89,10 +89,38 @@ def study_registry() -> dict:
     return _registry(recheck=False)
 
 
+def demo_study_allowed() -> bool:
+    """The bundled synthetic demo serves local development, never a hosted service."""
+    return os.getenv("UBI_PROFILE") != "hosted"
+
+
+def public_study_release_configured() -> bool:
+    """True when analyze_study has a real (non-synthetic) installed release to serve.
+
+    Local profiles keep the bundled demo for development. A hosted service
+    exposes study analysis only when its operator installed a manifest that
+    enables at least one non-synthetic study; checksums are verified on use.
+    """
+    if demo_study_allowed():
+        return True
+    manifest, root = os.getenv("UBI_PUBLIC_STUDY_MANIFEST"), os.getenv("UBI_PUBLIC_STUDY_DIR")
+    if not manifest or not root:
+        return False
+    try:
+        studies = json.loads(Path(manifest).read_text()).get("studies", [])
+    except (OSError, ValueError, AttributeError):
+        return False
+    return any(
+        isinstance(study, dict) and study.get("enabled") and not study.get("synthetic") for study in studies
+    )
+
+
 def study_paths():
     manifest = os.getenv("UBI_PUBLIC_STUDY_MANIFEST")
     root = os.getenv("UBI_PUBLIC_STUDY_DIR")
     if not manifest and not root:
+        if not demo_study_allowed():
+            raise ResearchError("source_unavailable", "No checksummed public study release is installed.")
         bundle = Path(__file__).parent / "data" / "demo"
         manifest, root = str(bundle / "manifest.json"), str(bundle / "studies")
     elif not manifest or not root:

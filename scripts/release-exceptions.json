@@ -4,9 +4,9 @@
       "id": "CVE-2026-119586",
       "package": "sqlite-libs",
       "target": "runtime",
-      "reason": "No fixed SQLite release exists yet. The image uses Alpine edge sqlite-libs 3.54.1, which fixes CVE-2026-119373, CVE-2026-119374 and CVE-2026-119379. Remove when a fixed sqlite-libs is available.",
-      "added": "2026-11-05",
-      "expires": "2026-12-05"
+      "reason": "Owner-approved renewal on 2026-12-06 through 2027-01-05. The primary CVE record limits CVE-2026-119586 to SQLite CLI .recover output replay. Public and hosted runtimes install sqlite-libs 3.54.1-r0 without the sqlite3 CLI or a .recover replay path. The official Alpine edge index has no newer sqlite-libs. Retain the raw scanner finding; remove this exception when a fixed library is available, or reassess before introducing the CLI or changing runtime scope.",
+      "added": "2026-12-06",
+      "expires": "2027-01-05"
     }
   ],
   "links": [

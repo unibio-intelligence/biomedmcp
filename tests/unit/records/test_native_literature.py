@@ -58,7 +58,7 @@ async def test_pubmed_provider_query_and_fetch_ids():
 
 async def test_epmc_explicit_access_filters_and_provider_cursor():
     http = HTTP(
-        {"resultList": {"result": [{"id": str(n), "source": "MED", "title": str(n)} for n in (2, 3)]}}
+        {"resultList": {"result": [{"id": str(n), "source": "MED", "title": str(n), "isOpenAccess": "Y"} for n in (2, 3)]}}
     )
     rows = await Literature(http).search_source(
         "europepmc", "BRAF", {"open_access": True, "no_preprints": True}, 2, 2, continuation="provider-token"

@@ -735,7 +735,9 @@
     "sources": [
       "monarch"
     ],
-    "identity_dependencies": [],
+    "identity_dependencies": [
+      "mydisease"
+    ],
     "handler": "ResearchService.get"
   },
   {
@@ -744,7 +746,9 @@
     "sources": [
       "monarch"
     ],
-    "identity_dependencies": [],
+    "identity_dependencies": [
+      "mydisease"
+    ],
     "handler": "ResearchService.get"
   },
   {
@@ -753,7 +757,9 @@
     "sources": [
       "monarch"
     ],
-    "identity_dependencies": [],
+    "identity_dependencies": [
+      "mydisease"
+    ],
     "handler": "ResearchService.get"
   },
   {
@@ -809,7 +815,9 @@
     "sources": [
       "gtr"
     ],
-    "identity_dependencies": [],
+    "identity_dependencies": [
+      "mydisease"
+    ],
     "handler": "ResearchService.get"
   },
   {
@@ -818,7 +826,9 @@
     "sources": [
       "nih-reporter"
     ],
-    "identity_dependencies": [],
+    "identity_dependencies": [
+      "mydisease"
+    ],
     "handler": "ResearchService.get"
   },
   {
@@ -838,7 +848,9 @@
     "sources": [
       "disgenet"
     ],
-    "identity_dependencies": [],
+    "identity_dependencies": [
+      "mydisease"
+    ],
     "handler": "ResearchService.get"
   },
   {

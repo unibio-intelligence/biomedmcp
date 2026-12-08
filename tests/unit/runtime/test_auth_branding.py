@@ -39,7 +39,7 @@ async def test_bounded_presentation_keeps_security_headers_and_non_html(content_
     assert b'name="csrf_token" value="fixture"' in returned
     if content_type == b"text/html" and not size:
         assert LOGO_URL.encode() in returned and FASTMCP_LOGO_URL.encode() not in returned
-        assert b"BioMed MCP" in returned and b'id="biomed-auth-theme"' in returned
+        assert b"Ubi BioMed" in returned and b'id="biomed-auth-theme"' in returned
     else:
         assert returned == body
 
@@ -72,6 +72,6 @@ async def test_cli_callback_uses_sdk_first_response_state_and_issuer_with_produc
     response = pages[0]
     assert response.status_code == 200
     assert LOGO_URL in response.text and FASTMCP_LOGO_URL not in response.text
-    assert "BioMed MCP" in response.text and "Authentication successful" in response.text
+    assert "Ubi BioMed" in response.text and "Authentication successful" in response.text
     assert response.headers["x-frame-options"] == "DENY"
     assert int(response.headers["content-length"]) == len(response.content)

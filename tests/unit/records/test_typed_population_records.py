@@ -121,9 +121,10 @@ async def test_actual_mcp_schema_receipt_and_text_locate_independent_measurement
     data["data"]["variant"]["joint"].update(ac=2, an=120, populations=[])
     state["responses"] = [data]
     async with Client(create_server(service=service)) as client:
-        schema = (await client.call_tool_mcp("get_capabilities", {"source": "gnomad"})).structured_content[
-            "record_schemas"
+        uri = (await client.call_tool_mcp("get_capabilities", {"source": "gnomad"})).structured_content[
+            "record_schema_resources"
         ]["variant_population"]
+        schema = json.loads((await client.read_resource(uri))[0].text)
         result = await client.call_tool_mcp("get_variant_evidence", ARGS)
     assert not result.is_error
     value = result.structured_content

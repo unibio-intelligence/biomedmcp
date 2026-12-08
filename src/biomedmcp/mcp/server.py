@@ -36,6 +36,18 @@ LOCAL_READ = ToolAnnotations(
 DEPENDENCY_PROBE_TIMEOUT = 2
 
 
+def server_instructions():
+    from ..public_catalog import exposed_tools
+
+    tasks = "search_literature, search_trials, get_variant_evidence" + (
+        " and analyze_study" if "analyze_study" in exposed_tools() else ""
+    )
+    return (
+        f"Public biomedical research. Use {tasks} for their scientific tasks. Use search_records/get_record for remaining records, find_related for linked records, build_dossier for declared dossiers, and get_capabilities for sections, workflows and source operation schemas. Preserve source, species, release and section outcomes. A provider failure is not evidence of absence. Dossier sections are compact: follow their next_actions for complete sections. "
+        + SOURCE_POLICY
+    )
+
+
 def create_server(*, service=None, settings=None, ledger=None, boundary=None, credential_context=None):
     from ..logging_safety import install_log_redaction
 
@@ -104,8 +116,7 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
         dereference_schemas=False,
         auth=build_auth(settings),
         lifespan=lifespan,
-        instructions="Public biomedical research. Use search_literature, search_trials, get_variant_evidence and analyze_study for their scientific tasks. Use search_records/get_record for remaining records, find_related for linked records, build_dossier for declared dossiers, and get_capabilities for sections, workflows and source operation schemas. Preserve source, species, release and section outcomes. A provider failure is not evidence of absence. Private lake, project imports, durable compute and modeling belong to Ubi platform. "
-        + SOURCE_POLICY,
+        instructions=server_instructions(),
     )
     server.http_trusted_hosts, server.http_trusted_origins = trust_policy(settings)
 
@@ -143,7 +154,7 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
                 )
 
     from ..output_contracts import output_schema
-    from ..public_catalog import DESCRIPTIONS, MODELS, TITLES, schema
+    from ..public_catalog import DESCRIPTIONS, TITLES, exposed_tools, schema
     from ..utility_contracts import UTILITY_MODELS, validate_utility
     from .catalog_tool import CatalogTool
 
@@ -186,18 +197,28 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
     utility_descriptions = {
         "run_batch": "Run up to ten independent read calls in parallel with one quota reservation; each result keeps its own outcome. build_dossier and utilities are not batchable.",
         "get_capabilities": "List enabled sources, entity sections, dossier workflows and source operations with exact parameter schemas. Narrow with source or entity; diagnose=true probes source health. Examples: biomedmcp://guide.",
-        "get_quota": "Show remaining research allowance and reset times; signed-in accounts get higher limits.",
+        "get_quota": "Show this request's research allowance and reset times. Anonymous quotas are per outbound network; a connector that changes networks can see a fresh zero. Sign in for an account allowance that follows you across networks.",
     }
-    utility_titles = {"run_batch": "Run batched reads", "get_capabilities": "Inspect get_capabilities", "get_quota": "Check quota"}
-    for name in (*MODELS, *UTILITY_MODELS):
+    utility_titles = {"run_batch": "Run batched reads", "get_capabilities": "List capabilities", "get_quota": "Check quota"}
+    exposed = exposed_tools()
+
+    def tool_schema(name):
+        value = schema(name)
+        if name == "run_batch":
+            # Batches may name only tools this deployment serves.
+            operation = value["$defs"]["BatchCall"]["properties"]["operation"]
+            operation["enum"] = [item for item in operation["enum"] if item in exposed or item not in TITLES]
+        return value
+
+    for name in (*exposed, *UTILITY_MODELS):
         server.add_tool(
             CatalogTool(
                 name=name,
                 title=TITLES.get(name) or utility_titles[name],
                 description=DESCRIPTIONS[name]
-                if name in MODELS
+                if name in TITLES
                 else example_description(utility_descriptions[name], name),
-                parameters=schema(name),
+                parameters=tool_schema(name),
                 output_schema=output_schema(name),
                 annotations=LOCAL_READ if name in {"get_capabilities", "get_quota"} else READ,
                 runner=invoke_catalog,
@@ -215,11 +236,17 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
 
     def guide_text():
         return (
-            "Use the named scientific task tools for papers (search_literature), trials (search_trials), variant evidence (get_variant_evidence) and study analysis (analyze_study); search_records/get_record cover remaining records. Resolve ambiguity with resolve_entity before joining biological records. For deeper source functionality inspect get_capabilities. Dossiers (build_dossier) preserve partial failures. Use Ubi platform for curated lake joins, projects, imports, jobs and modeling.\n\n"
+            "Use the named scientific task tools for papers (search_literature), trials (search_trials)"
+            + (
+                ", variant evidence (get_variant_evidence) and study analysis (analyze_study)"
+                if "analyze_study" in exposed
+                else " and variant evidence (get_variant_evidence)"
+            )
+            + "; search_records/get_record cover remaining records. Resolve ambiguity with resolve_entity before joining biological records. For deeper source functionality inspect get_capabilities. Dossiers (build_dossier) return compact sections with follow-up requests for complete sections and preserve partial failures.\n\n"
             + SOURCE_POLICY
-            + "\n\nSelected typed scientific records have optional schemas at biomedmcp://schemas/records/{family}, where family is literature, trial, variant, expression or study. Read a schema when validating those records; schema availability does not grant source permissions or establish provider health."
+            + "\n\nSelected typed scientific records have optional schemas at biomedmcp://schemas/records/{family}, where family is literature, trial, variant, expression, qtl, study or study_derived. Read a schema when validating those records; schema availability does not grant source permissions or establish provider health."
             + "\n\n"
-            + guide_examples()
+            + guide_examples(hidden=frozenset(TITLES) - set(exposed))
         )
 
     @server.resource("biomedmcp://guide")

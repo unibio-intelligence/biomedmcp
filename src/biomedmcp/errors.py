@@ -27,6 +27,14 @@ def correction_for(code: str) -> str:
         return "Report the source and operation to the maintainer for current-contract reconciliation; do not infer absence."
     if code == "source_connection_rejected":
         return "Check provider DNS/TLS policy with the operator or select another qualified source."
+    if code == "unresolved_identity":
+        return "Call resolve_entity with the name or alias and species, then retry with one exact returned ID; this is not evidence of absence."
+    if code in {"source_plan_conflict", "unused_source"}:
+        return "Omit sources to use the requested sections' qualified providers. Section names are not source IDs: clinvar uses ncbi, population uses gnomad, and civic uses civic; explicit sources must include all identity dependencies."
+    if code == "unsupported_filter":
+        return "Use filters supported by the selected source. For literature, no_preprints and open_access require source=europepmc or source=all; omit them for PubMed. Inspect get_capabilities for other source-specific filters."
+    if code in {"source_license_unreleased", "source_license_unavailable"}:
+        return "This source is not available on this service and retrying will not change that. Use another section or source listed by get_capabilities; this is not evidence of absence."
     if code in {"invalid_cursor", "expired_cursor", "missing_page_state"}:
         return "Restart the same query without a cursor."
     if code.startswith(("invalid_", "unknown_", "unsupported_")):

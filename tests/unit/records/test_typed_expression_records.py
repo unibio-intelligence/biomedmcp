@@ -132,9 +132,10 @@ async def test_actual_mcp_discriminated_schema_and_receipt_preserve_measurement_
     state["pages"]["/expression/medianGeneExpression"] = {0: page([original])}
     args = {"entity": "gene", "id": GENCODE, "sources": ["gtex"], "sections": ["expression"]}
     async with Client(create_server(service=service)) as client:
-        schema = (await client.call_tool_mcp("get_capabilities", {"source": "gtex"})).structured_content[
-            "record_schemas"
+        uri = (await client.call_tool_mcp("get_capabilities", {"source": "gtex"})).structured_content[
+            "record_schema_resources"
         ]["expression"]
+        schema = json.loads((await client.read_resource(uri))[0].text)
         result = await client.call_tool_mcp("get_record", args)
     assert not result.is_error
     value = result.structured_content

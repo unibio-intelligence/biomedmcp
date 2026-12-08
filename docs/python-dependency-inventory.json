@@ -1,5 +1,5 @@
 {
-  "uv_lock_sha256": "360f780dd531836bc703d05647fa8d60b6ad060c051865424ea672a8353ad913",
+  "uv_lock_sha256": "02414a15493b7219633c054f93a688fab7d5e36f7937e5d0b5747476482e0ae1",
   "packages": [
     {
       "name": "aiofile",
@@ -52,7 +52,7 @@
     },
     {
       "name": "biomedmcp",
-      "version": "0.2.7",
+      "version": "0.2.10",
       "license": "Apache-2.0",
       "license_files": [
         "LICENSE",
@@ -125,9 +125,11 @@
     },
     {
       "name": "dnspython",
-      "version": "2.9.0",
+      "version": "2.9.2",
       "license": "ISC",
-      "license_files": []
+      "license_files": [
+        "LICENSE"
+      ]
     },
     {
       "name": "docstring_parser",
@@ -262,6 +264,14 @@
       ]
     },
     {
+      "name": "jeepney",
+      "version": "0.9.0",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ]
+    },
+    {
       "name": "joserfc",
       "version": "1.7.6",
       "license": "BSD-3-Clause",
@@ -388,7 +398,7 @@
     },
     {
       "name": "opentelemetry-api",
-      "version": "1.45.1",
+      "version": "1.45.2",
       "license": "Apache-2.0",
       "license_files": [
         "LICENSE"
@@ -611,6 +621,14 @@
       "version": "1.18.1",
       "license": "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.",
       "license_files": []
+    },
+    {
+      "name": "SecretStorage",
+      "version": "3.5.0",
+      "license": "BSD-3-Clause",
+      "license_files": [
+        "LICENSE"
+      ]
     },
     {
       "name": "six",

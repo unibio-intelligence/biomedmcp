@@ -244,6 +244,9 @@ SECTION_DEPENDENCIES[("protein", "complexes")] = {"uniprot"}
 SECTION_DEPENDENCIES[("drug", "civic")] = {"mychem"}
 SECTION_DEPENDENCIES[("disease", "civic")] = {"mydisease"}
 SECTION_DEPENDENCIES[("disease", "pathways")] = {"mydisease"}
+for _section, _owner in SECTIONS["disease"].items():
+    if _owner != "mydisease":
+        SECTION_DEPENDENCIES[("disease", _section)] = {"mydisease"}
 for _section in ("record", *SECTIONS["variant"]):
     _dependencies = set()
     if _section not in {"record", "clinvar", "predictions", "eve", "civic", "gwas", "oncokb", "hotspots"}:

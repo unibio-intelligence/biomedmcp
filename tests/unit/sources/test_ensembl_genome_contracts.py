@@ -89,6 +89,23 @@ async def test_species_catalog_uses_explicit_collection(genome_http):
     assert genome_http["requests"][0].url.path == "/info/species"
 
 
+@pytest.mark.parametrize("taxon", [9606, "9606"])
+async def test_species_inventory_preserves_reported_taxonomy_id_form(genome_http, taxon):
+    genome_http["payload"] = {"species": [{"name": "homo_sapiens", "assembly": "GRCh38",
+                                           "taxon_id": taxon, "release": 116}]}
+    result = await genome("species")
+    assert result == genome_http["payload"]
+    assert type(result["species"][0]["taxon_id"]) is type(taxon)
+
+
+@pytest.mark.parametrize("taxon", [True, 0, "0", "9606.0", " 9606", "NCBITaxon:9606"])
+async def test_species_inventory_rejects_noncanonical_taxonomy_ids(genome_http, taxon):
+    genome_http["payload"] = {"species": [{"name": "homo_sapiens", "assembly": "GRCh38", "taxon_id": taxon}]}
+    with pytest.raises(ResearchError) as failure:
+        await genome("species")
+    assert failure.value.code == "invalid_source_response"
+
+
 @pytest.mark.parametrize("payload", [{}, None, {"species": None}, {"species": [{}]}])
 async def test_malformed_species_catalog_fails(genome_http, payload):
     genome_http["payload"] = payload

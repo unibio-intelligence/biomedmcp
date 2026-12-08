@@ -159,7 +159,9 @@ async def test_actual_mcp_exposes_derived_schema_and_preserves_patient_receipt(s
     monkeypatch.setenv("UBI_PROFILE", "local")
     async with Client(create_server(service=ResearchService())) as client:
         discovery = await client.call_tool("get_capabilities", {"source": "study"})
-        assert "study_derived" in discovery.structured_content["record_schemas"]
+        uri = discovery.structured_content["record_schema_resources"]["study_derived"]
+        assert uri == "biomedmcp://schemas/records/study_derived"
+        assert json.loads((await client.read_resource(uri))[0].text)["$id"] == uri
         response = await client.call_tool(
             "analyze_study",
             {

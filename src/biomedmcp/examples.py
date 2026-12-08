@@ -762,17 +762,26 @@ def description(base, operation):
     return base + " e.g. " + for_operation(operation)[0].arguments_json
 
 
-def guide_examples():
+def guide_examples(hidden=frozenset()):
+    """Executable examples for the tools this deployment serves."""
     lines = [
         "## Executable examples",
         "",
         "These calls demonstrate routing against synthetic test fixtures; live access and evidence availability are not guaranteed.",
-        "Study examples require an installed verified study: ubi_synthetic is the deterministic fixture, not clinical evidence. Substitute an installed study ID from get_capabilities.",
+        *(
+            []
+            if "analyze_study" in hidden
+            else [
+                "Study examples require an installed verified study: ubi_synthetic is the deterministic fixture, not clinical evidence. Substitute an installed study ID from get_capabilities."
+            ]
+        ),
         "The cBioPortal example requires a real molecular-profile/sample-list pair for the intended population; study_mutations/study_all are fixture identifiers.",
         "Full text requires an accessible PMC record and article-specific rights.",
         "",
     ]
     for item in EXAMPLES:
+        if item.operation in hidden or item.arguments.get("operation") in hidden:
+            continue
         lines.extend(
             [
                 "### " + item.label,
