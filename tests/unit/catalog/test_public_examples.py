@@ -203,7 +203,7 @@ async def test_each_public_example_passes_schema_preflight_and_actual_mcp_execut
             assert "OPEN_ACCESS:Y" in router.requests[0].url.params["query"]
         if item.id == "article-fulltext":
             assert len(router.requests) == 2
-            assert router.requests[0].url.params["query"] == 'EXT_ID:"123"'
+            assert router.requests[0].url.params["query"] == 'EXT_ID:"123" AND SRC:MED'
         if item.id == "resolve-mouse":
             assert all(record["taxid"] == 10090 for record in result["records"])
         if item.id in {"ncbi-assembly", "ncbi-annotation"}:

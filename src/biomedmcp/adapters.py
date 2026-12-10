@@ -144,9 +144,23 @@ class SourceAdapters:
         return json.loads((await self._catalog_snapshot(source)).serialized)
 
     async def validate(self, source: str, operation: str, params: dict[str, Any]) -> None:
+        from .public_release import active, gated
         from .source_licensing import require_operation
 
         require_operation(source, operation)
+        if active() and source == "pdb" and params.get("format", "json") != "json":
+            raise gated()
+        if active() and source == "ensembl" and (
+            params.get("species", "homo_sapiens") != "homo_sapiens"
+            or (params.get("source_assembly"), params.get("target_assembly"))
+            not in (("GRCh37", "GRCh38"), ("GRCh38", "GRCh37"))
+        ):
+            raise gated()
+        if active() and source == "chembl" and (
+            params.get("search_type", "name") != "name" or params.get("smiles") is not None
+            or params.get("include_structure") is True or params.get("include_properties") is True
+        ):
+            raise gated()
         if (source == "orange-book" and operation == "search_generic_equivalents"
             and not any(
                 isinstance(params.get(key), str) and params[key].strip()
@@ -190,6 +204,8 @@ class SourceAdapters:
             validate_operation(operation, params)
 
     async def call(self, source: str, operation: str, params: dict[str, Any]) -> Any:
+        from .public_release import active, project_pdb_metadata
+
         await self.validate(source, operation, params)
         if self.extensions and source in self.extensions.sources:
             return await self.extensions.call(source, operation, params)
@@ -210,6 +226,8 @@ class SourceAdapters:
             from .native.annotation_permissions import projection
 
             data = projection(source, data)
+        if source == "pdb" and active():
+            data = project_pdb_metadata(data)
         return data
 
     @staticmethod

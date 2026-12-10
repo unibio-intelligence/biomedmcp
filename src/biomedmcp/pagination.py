@@ -1,16 +1,74 @@
 """Provider windows retain raw coverage independently of client-side filtering."""
 
+import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .errors import ResearchError
 from .evidence import records_from
+from .runtime import CACHE_VALUE_BYTES, encode_cache_value
 
 MAX_PROVIDER_PAGE = 100000
+CURSOR_TTL = 3600
+OVERFLOW_PART_BYTES = 400_000
+# Bound every cache value one cursor writes, so long result windows cannot
+# crowd out shared cache, cursor and provider-pacing state.
+MAX_CONTINUATION_BYTES = 3_000_000
+MAX_OVERFLOW_PARTS = MAX_CONTINUATION_BYTES // OVERFLOW_PART_BYTES
 PAGE_LIMIT_WARNING = (
     "Further source records exceed the supported page range; acquired evidence is retained as partial."
 )
+
+
+async def store_continuation(cache, key, state, *, split_overflow=False):
+    if await cache.put(key, state, CURSOR_TTL) is not False:
+        return True
+    if not split_overflow or not state["pending"]:
+        return False
+
+    # ASCII allows byte-sized slices without splitting a UTF-8 character.
+    # The cache JSON-encodes each slice again, escaping at most twofold.
+    overflow = json.dumps(state["pending"], ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    parts = [overflow[start : start + OVERFLOW_PART_BYTES] for start in range(0, len(overflow), OVERFLOW_PART_BYTES)]
+    manifest = {name: value for name, value in state.items() if name != "pending"}
+    manifest["pending_parts"] = len(parts)
+    # Check the whole write set first: an unstorable manifest or an
+    # over-budget cursor must not leave orphaned parts in the cache.
+    sizes = [len(encode_cache_value(value).encode()) for value in (manifest, *parts)]
+    if len(parts) > MAX_OVERFLOW_PARTS or max(sizes) > CACHE_VALUE_BYTES or sum(sizes) > MAX_CONTINUATION_BYTES:
+        return False
+    for index, part in enumerate(parts):
+        if await cache.put(f"{key}:overflow:{index}", part, CURSOR_TTL) is False:
+            return False
+
+    # Publish the manifest after every part is available. Failed writes leave
+    # no usable cursor, and abandoned parts expire with the normal cache TTL.
+    return await cache.put(key, manifest, CURSOR_TTL) is not False
+
+
+async def load_continuation(cache, key):
+    state = await cache.get(key)
+    if state is not None and "pending_parts" not in state:
+        return state  # Legacy inline overflow uses the same cursor signature.
+    if state is not None:
+        count = state["pending_parts"]
+        if type(count) is int and 0 < count <= MAX_OVERFLOW_PARTS:
+            parts = []
+            for index in range(count):
+                part = await cache.get(f"{key}:overflow:{index}")
+                if not isinstance(part, str) or not 0 < len(part) <= OVERFLOW_PART_BYTES:
+                    break
+                parts.append(part)
+            else:
+                try:
+                    pending = json.loads("".join(parts))
+                except ValueError:
+                    pending = None
+                if isinstance(pending, list) and all(isinstance(row, dict) for row in pending):
+                    state["pending"] = pending
+                    return state
+    raise ResearchError("expired_cursor", "Page state expired; restart the search.")
 
 
 def page_continuation(next_page):

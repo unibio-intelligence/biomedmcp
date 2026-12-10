@@ -88,6 +88,16 @@ async def test_canonical_protein_score_is_exact_bounded_attributed_and_content_b
     assert not any("myvariant" in call[1] for call in http.calls)
 
 
+async def test_prediction_metadata_selects_an_exact_canonical_record_among_isoforms():
+    uniprot, canonical, scores = protein_inputs()
+    isoform = {**canonical, "uniprotAccession": "P15056-2", "amAnnotationsUrl": None}
+    http = HTTP(uniprot, [isoform, canonical], scores)
+    result = await acquire(http, "BRAF V2E")
+    assert result["protein_identity"]["uniprot_id"] == "P15056"
+    assert result["records"][0]["score"] == 0.91
+    assert http.calls[-1][1].endswith("/AF-P15056-F1-aa-substitutions.csv")
+
+
 @pytest.mark.parametrize("change", ["sequence", "accession", "range", "foreign_url", "missing_scores"])
 async def test_protein_metadata_never_relabels_a_different_sequence_or_asset(change):
     up, af, csv = protein_inputs()
@@ -220,10 +230,13 @@ def test_nonmissense_queries_fail_before_network(identifier):
         plan(identifier)
 
 
-async def test_real_public_permission_dispatch_has_no_myvariant_identity_dependency():
+@pytest.mark.parametrize("public", [False, True])
+async def test_real_public_permission_dispatch_has_no_myvariant_identity_dependency(monkeypatch, public):
     from biomedmcp.dispatch import execute
     from biomedmcp.receipts import verify_receipt
 
+    if public:
+        monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     service = ResearchService(http=protein_http())
     req = GetRequest(entity="variant", id="BRAF V2E", sections=["predictions"])
     assert service._get_plan(req) == {"predictions": ("alphamissense", ["uniprot"])}

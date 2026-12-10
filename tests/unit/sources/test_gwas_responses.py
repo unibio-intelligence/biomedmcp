@@ -220,7 +220,7 @@ def test_wrong_record_link_cannot_qualify_identity(href):
 async def test_nonadvancing_or_wrong_query_next_link_is_rejected(href):
     body = page([row(i) for i in range(1, 11)], total=11) | {"_links": {"next": {"href": href}}}
     with pytest.raises(ResearchError):
-        await NativeProviders(Adapters(), HTTP(body)).gwas("BRAF")
+        await NativeProviders(Adapters(), HTTP(body)).gwas("BRAF", {"gene": "BRAF"})
 
 
 @pytest.mark.parametrize("mode", ["search", "get"])
@@ -236,7 +236,10 @@ async def test_actual_mcp_invalid_result_is_uncached_then_success_has_provenance
     monkeypatch.setattr(
         transport, "AsyncClient", lambda **kwargs: real(transport=httpx.MockTransport(handler))
     )
-    args = {"entity": "gwas", "query": "BRAF"} if mode == "search" else {"entity": "gwas", "id": "123"}
+    args = (
+        {"entity": "gwas", "query": "BRAF", "filters": {"gene": "BRAF"}}
+        if mode == "search" else {"entity": "gwas", "id": "123"}
+    )
     async with Client(create_server(service=ResearchService())) as client:
         failed = (
             await client.call_tool(
@@ -374,10 +377,71 @@ async def test_actual_mcp_observed_zero_total_is_attributed_empty(monkeypatch):
     )
     async with Client(create_server(service=ResearchService())) as client:
         result = (
-            await client.call_tool("search_records", {"entity": "gwas", "query": "BRAF"})
+            await client.call_tool("search_records", {
+                "entity": "gwas", "query": "BRAF", "filters": {"gene": "BRAF"}
+            })
         ).structured_content
     assert result["outcome"] == "empty" and result["records"] == []
     assert result["sections"]["gwas"]["outcome"] == "empty" and result["provenance"][0]["sources"] == ["gwas"]
+
+
+@pytest.mark.parametrize("focus,filters", [
+    ("BMI", {}),
+    ("PCSK9", {}),
+    ("body mass index", {}),
+    ("BMI", {"source": "gwas"}),
+    ("PCSK9", {"p_value": 1e-8}),
+])
+async def test_public_gwas_requires_explicit_search_intent(monkeypatch, focus, filters):
+    monkeypatch.setenv("UBI_PROFILE", "local")
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    http = HTTP()
+    async with Client(create_server(service=ResearchService(http=http))) as client:
+        response = await client.call_tool(
+            "search_records", {"entity": "gwas", "query": focus, "filters": filters}, raise_on_error=False
+        )
+    error = response.structured_content["error"]
+    assert response.structured_content["outcome"] == "error"
+    assert error["code"] == "unsupported_filter"
+    assert "filters.trait" in error["correction"] and "filters.gene" in error["correction"]
+    assert http.calls == []
+
+
+@pytest.mark.parametrize("selector", [{"entity": "gwas"}, {"source": "gwas"}])
+async def test_public_gwas_capabilities_explain_explicit_trait_filter(monkeypatch, selector):
+    monkeypatch.setenv("UBI_PROFILE", "local")
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    async with Client(create_server(service=ResearchService())) as client:
+        response = await client.call_tool("get_capabilities", selector)
+
+    guidance = response.structured_content["identifier_guidance"]
+    assert guidance["trait"].startswith("Set filters.trait to an exact Catalog trait name")
+    assert "filters.gene" in guidance["gene"]
+
+
+@pytest.mark.parametrize("focus,filters,selector,expected", [
+    ("BMI", {"trait": "body mass index"}, "efo_trait", "body mass index"),
+    ("PCSK9", {"gene": "PCSK9"}, "mapped_gene", "PCSK9"),
+    ("EFO:0004340", {}, "efo_id", "EFO_0004340"),
+    ("NCIT:C163302", {}, "efo_id", "NCIT_C163302"),
+    ("DOID:9352", {}, "efo_id", "DOID_9352"),
+    ("rs7412", {}, "rs_id", "rs7412"),
+])
+async def test_public_gwas_routes_explicit_filters_and_identifiers(monkeypatch, focus, filters, selector, expected):
+    from biomedmcp.dispatch import execute
+
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    http = HTTP(page([]))
+    result = await execute(
+        ResearchService(http=http), "search_records", {"entity": "gwas", "query": focus, "filters": filters}, scope="audit"
+    )
+    assert result.outcome == "empty"
+    assert len(http.calls) == 1 and http.calls[0][1] == gwas.BASE
+    params = http.calls[0][2]["params"]
+    selectors = {"efo_trait", "mapped_gene", "efo_id", "rs_id"}
+    assert {name: value for name, value in params.items() if name in selectors} == {selector: expected}
+    warned = any("matches trait names exactly" in warning for warning in result.sections["gwas"].warnings)
+    assert warned == (selector == "efo_trait")
 
 
 @pytest.mark.parametrize(

@@ -104,7 +104,7 @@ def require_identity_evidence(hit, kind, identity):
 
 
 def genomic_identity(value, assembly="grch38"):
-    match = re.fullmatch(r"(?i)chr([1-9]|1\d|2[0-2]|X|Y|M):([1-9]\d*):([ACGT]+):([ACGT]+)", value)
+    match = re.fullmatch(r"(?i)(?:chr)?([1-9]|1\d|2[0-2]|X|Y|M):([1-9]\d*):([ACGT]+):([ACGT]+)", value)
     if not match:
         return None
     chrom, pos, ref, alt = match.groups()
@@ -142,8 +142,19 @@ class Variants:
     def __init__(self, http=None):
         self.http = http or ProviderHTTP()
 
-    def validate(self, identifier, assembly=None):
+    def validate(self, identifier, assembly=None, *, require_assembly=False):
         genomic = genomic_identity(identifier, assembly or "grch38")
+        if genomic and assembly is None and require_assembly:
+            raise ResearchError(
+                "assembly_required", "Chromosome coordinates require an assembly.",
+                correction="Set assembly to grch37 or grch38 using the build of the supplied allele.",
+                details=[{"path": "$.assembly", "constraint": "grch37 or grch38"}],
+            )
+        if not genomic and re.match(r"(?i)^(?:chr)?(?:\d+|X|Y|M):[^:]*:[^:]*:", identifier):
+            raise ResearchError(
+                "invalid_identifier", "Use chromosome:position:reference:alternate with nonempty A/C/G/T alleles.",
+                details=[{"path": "$.id", "constraint": "chromosome:position:reference:alternate"}],
+            )
         if assembly and not genomic:
             raise ResearchError(
                 "invalid_assembly", "Assembly applies to explicit chromosome coordinates only."

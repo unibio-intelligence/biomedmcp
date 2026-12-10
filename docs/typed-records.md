@@ -1,6 +1,6 @@
 # Selected scientific record contracts
 
-Read `biomedmcp://schemas/records/{family}` through MCP `resources/read` to obtain a self-contained JSON Schema for a selected record family. Reading a schema does not call any provider. These schemas complement the envelope schemas advertised by the 13 scientific and utility tools.
+Read `biomedmcp://schemas/records/{family}` through MCP `resources/read` to obtain a self-contained JSON Schema for a selected record family. Reading a schema does not call any provider. These schemas complement the envelope schemas advertised by the advertised scientific and utility tools.
 
 | Family | Selected records | Scientific boundary |
 | --- | --- | --- |

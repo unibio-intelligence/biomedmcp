@@ -1,4 +1,4 @@
-"""Bibliographic relations use the released Europe PMC projection, without S2."""
+"""Bibliographic relations retain evidence from the released provider projections."""
 
 import pytest
 from native_helpers import HTTP
@@ -79,6 +79,31 @@ async def test_real_released_dispatch_never_calls_semantic_scholar(relation):
     assert result.outcome == "data"
     assert result.provenance[0].source == "europepmc"
     assert all("semanticscholar" not in call[1] for call in service.providers.http.calls)
+
+
+@pytest.mark.source_permissions
+async def test_reference_timeout_recovers_from_exact_openalex_seed():
+    from test_openalex import article
+
+    seed = article()
+    seed["ids"]["pmid"] = "https://pubmed.ncbi.nlm.nih.gov/123/"
+    seed["referenced_works"] = ["https://openalex.org/W2"]
+    http = HTTP(
+        ResearchError("operation_timeout", "Synthetic Europe PMC timeout.", retryable=True),
+        seed,
+        {"meta": {"count": 1}, "results": [article(2)]},
+    )
+    result = await dispatch(
+        ResearchService(http=http), "find_related",
+        {"entity": "article", "id": "PMID:123", "relation": "references", "limit": 2}, scope="test",
+    )
+    assert result.outcome == "data"
+    assert [proof.source for proof in result.provenance] == ["openalex"]
+    assert result.query["source_attempts"]["europepmc"]["error"]["code"] == "operation_timeout"
+    evidence = result.sections["references"].data
+    assert evidence["coverage"]["scope"] == "OpenAlex indexed references"
+    assert [row["openalex_id"] for row in evidence["records"]] == ["openalex:W2"]
+    assert "referenced_works" in http.calls[1][2]["params"]["select"]
 
 
 @pytest.mark.source_permissions

@@ -1,6 +1,7 @@
 """HTTP trust and input bounds shared by direct, ASGI and hosted entry points."""
 
 import asyncio
+import json
 import math
 import os
 from urllib.parse import urlsplit
@@ -149,6 +150,25 @@ class RequestBudget:
         )
         if json_content and depth_exceeded(body):
             return await reject(400, "request_too_deep")
+        from ..public_release import active, boundary_error, protected_input
+
+        if json_content and active():
+            try:
+                message = json.loads(body)
+            except (ValueError, UnicodeError):
+                return await reject(400, "invalid_json")
+            # Inspect both a single MCP request and any batch envelope before
+            # handing bytes to SDK parsing, validation, or error logging.
+            messages = message if isinstance(message, list) else [message]
+            for item in messages:
+                if (
+                    isinstance(item, dict)
+                    and item.get("method") in ("tools/call", "resources/read", "prompts/get")
+                    and (reason := protected_input(item.get("params")))
+                ):
+                    response = JSONResponse({"error": boundary_error(reason).as_dict()}, status_code=400,
+                                            headers={"Cache-Control": "no-store"})
+                    return await response(scope, receive, send)
         delivered = False
 
         async def bounded_receive():

@@ -69,10 +69,10 @@ def wire(result):
 
 
 @pytest.mark.asyncio
-async def test_all_thirteen_tools_advertise_self_contained_output_schemas(server):
+async def test_all_tools_advertise_self_contained_output_schemas(server):
     async with Client(server) as client:
         tools = await client.list_tools()
-    assert len(tools) == 13
+    assert len(tools) == 14
     for tool in tools:
         assert tool.output_schema is not None, tool.name
         jsonschema.Draft202012Validator.check_schema(tool.output_schema)
@@ -300,7 +300,7 @@ async def http_endpoint(server):
 async def test_live_http_discovery_advertises_schemas(http_endpoint):
     async with Client(http_endpoint) as client:
         tools = await client.list_tools()
-    assert len(tools) == 13 and all(tool.output_schema for tool in tools)
+    assert len(tools) == 14 and all(tool.output_schema for tool in tools)
 
 
 @pytest.mark.asyncio

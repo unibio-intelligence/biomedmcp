@@ -147,6 +147,54 @@ def content_window(value, query, page, limit):
     return result
 
 
+def public_content_window(value, query, page, limit):
+    """Project one publication per group returned by the current GET index."""
+    groups = collection(value, ("groups",))
+    total, applied = value.get("matches"), value.get("query")
+    if not isinstance(applied, str) or applied not in (query, query + " AND ((pnctry:(US OR EP OR WO OR JP OR CN)))"):
+        raise ResearchError("identity_mismatch", "SureChEMBL returned a different search query or office scope.")
+    if type(total) is not int or total < len(groups) or len(groups) > limit:
+        invalid_shape()
+    seen, records = set(), []
+    for group in groups:
+        family, window = group.get("groupValue"), group.get("doclist")
+        if not isinstance(family, str) or not family.isascii() or not family.isdecimal() or family in seen:
+            invalid_shape()
+        seen.add(family)
+        entries = collection(window, ("docs",))
+        if (
+            type(window.get("numFound")) is not int or window["numFound"] < 1
+            or window.get("start") != 0 or len(entries) != 1 or entries[0].get("fam") != family
+        ):
+            invalid_shape()
+        raw = entries[0]
+        identifier, published, assignees = raw.get("ucid"), raw.get("pd"), raw.get("pa", [])
+        if (published is not None and type(published) is not int) or not isinstance(assignees, list) or any(
+            not isinstance(assignee, str) or not assignee.strip() for assignee in assignees
+        ):
+            invalid_shape()
+        record = document({
+            "docId": identifier, "metadata": {"pd": str(published) if published is not None else None},
+            "pa": "; ".join(assignees) or None,
+        })
+        records.append({**record, "id": record["document_id"], "source_family_id": family})
+    if len({row["id"] for row in records}) != len(records):
+        invalid_shape()
+    exhausted = len(groups) < limit
+    return {
+        **page_payload(
+            records, raw_count=len(groups), exhausted=exhausted,
+            next_offset=None if exhausted else page * limit, exhaustion_basis="short_window",
+        ),
+        "source": "surechembl",
+        "url": "https://www.surechembl.org/",
+        "source_input": {"endpoint": "/search/content", "method": "GET", "applied_query": applied, "page": page},
+        "reported_matches": total,
+        "coverage": {"scope": "One representative publication per returned source group.",
+                     "acquired_count": len(groups)},
+    }
+
+
 def statistics(window, group_by):
     key = {"year": "publication_date", "assignee": "assignee", "class": None}[group_by]
     groups = Counter()

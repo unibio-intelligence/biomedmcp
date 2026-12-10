@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextlib import nullcontext
 
 from pydantic import ValidationError
 
@@ -11,9 +12,11 @@ from .content_boundary import mark_source_data
 from .errors import ResearchError, error_result, invalid_parameters
 from .output_contracts import batch_outcome, validate_output
 from .public_catalog import ADAPTERS, native_request, public_capabilities, validated_action
+from .public_release import GRANTS, check_input, gated
+from .public_release import active as public_release_active
 from .receipts import attach_receipt, participating_sources
 from .request_telemetry import phase, request_trace
-from .runtime import operation_deadline, remaining_budget
+from .runtime import deadline_share, operation_deadline, remaining_budget
 from .utility_contracts import validate_utility
 
 REQUEST_TIMEOUT = 75
@@ -27,25 +30,29 @@ async def finalize(service, result, *, scope, operation, arguments):
     strip_empty_filters(result.query)
     if operation == "build_dossier":
         compact_dossier(result, ADAPTERS[operation].validate_python(arguments).model_dump(exclude_none=True))
-    actions = [validated_action(action) for action in result.next_actions]
-    for action in actions:
-        try:
-            # Verify source-specific contracts and ownership without acquiring
-            # evidence or executing the suggested request.
-            await prepare(service, action["tool"], action["arguments"], scope=scope)
-        except ResearchError:
-            raise ResearchError(
-                "invalid_output", "The service generated an invalid follow-up request."
-            ) from None
-    result.next_actions = actions
     mark_source_data(result)
-    # Retain exact merged/computed rows, not merely their constituent source
-    # windows. Receipt and recovery metadata also count toward the byte budget.
+    # Retain exact merged/computed rows before offering a bounded read.
     from .evidence import retain_composed_recovery
 
     await retain_composed_recovery(
         result, store=getattr(service, "evidence", None), scope=scope, operation=operation
     )
+    result.next_actions.extend(recovery_actions(result, operation, arguments))
+    actions = [validated_action(action) for action in result.next_actions]
+    allowed_actions = []
+    for action in actions:
+        try:
+            # Verify source-specific contracts and ownership without acquiring
+            # evidence or executing the suggested request.
+            await prepare(service, action["tool"], action["arguments"], scope=scope)
+        except ResearchError as exc:
+            if public_release_active() and exc.code == "source_license_unreleased":
+                continue
+            raise ResearchError(
+                "invalid_output", "The service generated an invalid follow-up request."
+            ) from None
+        allowed_actions.append(action)
+    result.next_actions = allowed_actions
     # Revalidate mutated output, including its response byte budget.
     from .contracts import ResearchResult, defer_dossier_budget
 
@@ -57,12 +64,65 @@ async def finalize(service, result, *, scope, operation, arguments):
         defer_dossier_budget.reset(budget_token)
 
 
+def recovery_actions(result, operation, arguments):
+    recovery = [
+        section.recovery for section in result.sections.values() if section.truncated
+    ]
+    composed = result.query.get("output_omissions", {}).get("composed_recovery", {})
+    recovery.append(composed)
+    uris = dict.fromkeys(
+        item["uri"] for item in recovery if item.get("snapshot_status") == "available" and item.get("uri")
+    )
+    actions = [{"tool": "read_evidence", "arguments": {"uri": uri}} for uri in uris]
+    unavailable = not actions and any(item.get("snapshot_status") == "unavailable" for item in recovery)
+    if unavailable and operation == "build_dossier":
+        result.warnings.append("Retained evidence is unavailable. Use the listed section actions or repeat the dossier.")
+    if (
+        unavailable
+        and operation in {"get_record", "get_variant_evidence", "search_literature",
+                          "search_records", "search_trials", "query_source"}
+        and not arguments.get("cursor")
+    ):
+        action = {"tool": operation, "arguments": {**arguments, "freshness": "fresh"}}
+        if action not in result.next_actions:
+            result.warnings.append("Retained evidence is unavailable. The fresh follow-up acquires a new provider result.")
+            actions.append(action)
+    return actions
+
+
 async def prepare(service, operation, arguments, *, scope):
+    if public_release_active():
+        source = arguments.get("source") if isinstance(arguments, dict) else None
+        source_operation = arguments.get("operation") if isinstance(arguments, dict) else None
+        if operation == "analyze_study" or (
+            operation == "query_source" and isinstance(source, str) and isinstance(source_operation, str)
+            and source_operation not in GRANTS.get(source, ())
+        ):
+            raise gated(source)
+    if operation == "read_evidence":
+        from .recovery import parse_uri
+
+        uri = validate_utility(operation, arguments).uri
+        parse_uri(uri)
+        return lambda: service.read_evidence(uri, scope=scope)
     try:
         model = ADAPTERS[operation].validate_python(arguments)
         operation, model = native_request(operation, model)
     except ValidationError as exc:
         error = invalid_parameters(exc)
+        if isinstance(arguments, dict) and (
+            (operation in {"get_record", "search_records"} and arguments.get("entity") == "sequence")
+            or (operation == "query_source" and arguments.get("source") == "ncbi-records")
+        ):
+            from .source_licensing import availability
+
+            allowed, reason = availability("ncbi-records")
+            if not allowed:
+                raise ResearchError(
+                    "source_license_unreleased", reason,
+                    correction="Sequence repository acquisition is unavailable on this deployment. Inspect get_capabilities(entity='sequence') for the route status.",
+                ) from None
+            error.correction = "Use the ncbi-records query_source operation shown in get_capabilities(source='ncbi-records')."
         if (
             operation == "get_record"
             and isinstance(arguments, dict)
@@ -88,6 +148,7 @@ async def prepare(service, operation, arguments, *, scope):
 
 
 async def execute(service, operation, arguments, *, scope):
+    check_input(arguments)
     with request_trace(operation, "embedded") as observation, phase("dispatch"):
         value = await _bounded_execute(service, operation, arguments, scope=scope)
         observation.complete(value, output_state="scientific_result_constructed")
@@ -119,6 +180,8 @@ async def _bounded_execute(service, operation, arguments, *, scope):
 
 async def _execute(service, operation, arguments, *, scope):
     utility = validate_utility(operation, arguments)
+    if operation == "read_evidence":
+        return await (await prepare(service, operation, arguments, scope=scope))()
     if operation == "get_quota":
         return {
             "schema_version": "1.0",
@@ -146,6 +209,9 @@ async def _execute(service, operation, arguments, *, scope):
                     raise invalid_parameters()
                 prepared.append(await prepare(service, request.operation, request.arguments, scope=scope))
             except ResearchError as exc:
+                if public_release_active() and exc.code == "source_license_unreleased":
+                    prepared.append(exc)
+                    continue
                 for field in exc.details:
                     field["path"] = f"$.calls[{index}].arguments" + field["path"][1:]
                 raise
@@ -153,6 +219,8 @@ async def _execute(service, operation, arguments, *, scope):
         async def one(fn, request):
             receipt_token = participating_sources.set(set())
             try:
+                if isinstance(fn, ResearchError):
+                    raise fn
                 result = await fn()
                 result = await finalize(
                     service,
@@ -187,7 +255,11 @@ async def _execute(service, operation, arguments, *, scope):
         return {"schema_version": "1.0", "outcome": batch_outcome(results), "results": results}
     receipt_token = participating_sources.set(set())
     try:
-        result = await (await prepare(service, operation, arguments, scope=scope))()
+        # Reserve part of a dossier's wall-clock budget for final validation,
+        # evidence recovery metadata and receipt assembly.
+        acquisition = deadline_share(0.85, max_reserve=2) if operation == "build_dossier" else nullcontext()
+        with acquisition:
+            result = await (await prepare(service, operation, arguments, scope=scope))()
         return await finalize(service, result, scope=scope, operation=operation, arguments=arguments)
     finally:
         participating_sources.reset(receipt_token)

@@ -121,6 +121,7 @@ RELATIONS = {
     "author": ["articles"],
 }
 ADVANCED = {
+    "cbioportal": {"get_study_reference"},
     "gtex": {"get_metadata", "get_sample"},
     "uniprot": {"compare_proteins", "get_taxonomy_info", "analyze_evolution"},
     "ensembl": {
@@ -186,6 +187,7 @@ SEARCH_SOURCES["diagnostic"].append("who-ivd")
 SECTION_ALTERNATIVES = {
     "article": {"fulltext": ["europepmc", "pmc"], "assets": ["europepmc", "pmc"]},
     "drug": {
+        "label": ["openfda", "dailymed"],
         "regulatory": ["openfda", "ema", "who"],
         "safety": ["openfda", "ema"],
         "shortage": ["openfda", "ema"],

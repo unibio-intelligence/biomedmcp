@@ -15,6 +15,7 @@ from biomedmcp.domain import ResearchService
 from biomedmcp.errors import ResearchError
 from biomedmcp.mcp.server import create_server
 from biomedmcp.receipts import verify_receipt
+from biomedmcp.recovery import RESOURCE_BYTES
 
 FIXTURE = Path(__file__).parents[2] / "fixtures/uniprot-P02751-projected-2026-10-12.json"
 
@@ -91,15 +92,18 @@ async def test_actual_public_mcp_recovers_all_observed_features_from_one_acquisi
         uri = omission["uri"]
         reads = 0
         while uri:
-            recovered = json.loads((await client.read_resource(uri))[0].text)
+            content = (await client.read_resource(uri))[0].text
+            assert len(content.encode("utf-8")) <= RESOURCE_BYTES
+            recovered = json.loads(content)
             assert recovered["evidence_ids"] == section["evidence_ids"]
             complete.extend(recovered["value"])
             uri = recovered["next_uri"]
             reads += 1
-            assert reads < 30
+            # The signed recovery URIs take space in each bounded response.
+            assert reads <= 17
     assert complete == payload["features"]
     assert complete[5]["location"]["end"]["value"] is None
-    assert len(calls) == 1 and 0 < reads < 17
+    assert len(calls) == 1 and reads > 0
 
 
 async def test_bad_known_endpoint_is_not_cached_as_empty_and_valid_source_can_retry(monkeypatch):

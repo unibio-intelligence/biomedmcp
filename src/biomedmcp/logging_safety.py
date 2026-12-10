@@ -7,8 +7,11 @@ import traceback
 from urllib.parse import quote, quote_plus
 
 _QUERY_SECRET = re.compile(r"(?i)((?:api[_-]?key|access_token|token|client_secret|password)=)[^&\s\"'<>]+")
+_CALLBACK_SECRET = re.compile(r"(?i)([?&](?:code|state|code_verifier)=)[^&\s\"'<>]+")
 _ENV_SECRET = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|DSN|REDIS_URL)$")
-_PUBLIC_EVIDENCE_GRANT = re.compile(r"public_[a-f0-9]{32}_[a-f0-9]{64}")
+_EVIDENCE_GRANT = re.compile(
+    r"(?:public_[a-f0-9]{32}_[a-f0-9]{64}|(?:scoped|public)_[a-f0-9]{32}_[1-9][0-9]{0,12}_[a-f0-9]{64})"
+)
 
 
 def redactor():
@@ -27,6 +30,7 @@ def redactor():
 
     def clean(value: str) -> str:
         value = _QUERY_SECRET.sub(r"\1[REDACTED]", value)
+        value = _CALLBACK_SECRET.sub(r"\1[REDACTED]", value)
         for form in forms:
             value = value.replace(form, "[REDACTED]")
         return value
@@ -40,10 +44,14 @@ def redact(value: str) -> str:
 
 def redact_event(logger, method, event):
     redact_value = redactor()
+    from .public_release import active, protected_input
+
+    if active() and protected_input(event):
+        return {"event": "protected_input_log_suppressed"}
 
     def clean(value):
         if isinstance(value, str):
-            return _PUBLIC_EVIDENCE_GRANT.sub("[PUBLIC_EVIDENCE_GRANT]", redact_value(value))
+            return _EVIDENCE_GRANT.sub("[EVIDENCE_GRANT]", redact_value(value))
         if isinstance(value, dict):
             return {key: clean(item) for key, item in value.items()}
         if isinstance(value, (list, tuple)):
@@ -61,8 +69,12 @@ def install_log_redaction():
     def factory(*args, **kwargs):
         record = previous(*args, **kwargs)
         redact_value = redactor()
+        from .public_release import active, protected_input
+
         def clean(value):
-            return _PUBLIC_EVIDENCE_GRANT.sub("[PUBLIC_EVIDENCE_GRANT]", redact_value(value))
+            if active() and protected_input(value):
+                return "[PROTECTED_INPUT_SUPPRESSED]"
+            return _EVIDENCE_GRANT.sub("[EVIDENCE_GRANT]", redact_value(value))
 
         # AccessFormatter unpacks five structured fields; keep their types and
         # sanitize strings before both standard and access-specific formatting.
@@ -72,10 +84,10 @@ def install_log_redaction():
         else:
             record.msg, record.args = clean(record.getMessage()), ()
         if record.exc_info:
-            record.exc_text = _PUBLIC_EVIDENCE_GRANT.sub("[PUBLIC_EVIDENCE_GRANT]", redact_value("".join(traceback.format_exception(*record.exc_info))))
+            record.exc_text = clean("".join(traceback.format_exception(*record.exc_info)))
             record.exc_info = None
         if record.stack_info:
-            record.stack_info = redact_value(record.stack_info)
+            record.stack_info = clean(record.stack_info)
         return record
 
     factory._ubi_redacts = True

@@ -6,6 +6,7 @@ from functools import lru_cache
 from importlib.resources import files
 from urllib.parse import urlsplit
 
+from . import public_release
 from .errors import ResearchError
 
 ACCEPTED_DATA_LICENSES = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-3.0", "CC-BY-SA-4.0", "ODbL-1.0"}
@@ -101,6 +102,11 @@ def inventory():
 
 def review(source):
     row = next((row for row in inventory()["sources"] if row["source"] == source), None)
+    if row is not None and public_release.active() and row.get("public_profile"):
+        scoped = deepcopy({**row, **row["public_profile"]})
+        if scoped["review_status"] == "permissive":
+            scoped.pop("activation_basis", None)
+        return scoped
     return (
         deepcopy(row)
         if row is not None
@@ -119,17 +125,23 @@ def review(source):
 def availability(source):
     row = review(source)
     ready = row["release_status"] == "eligible"
+    if ready and public_release.active() and not public_release.source_enabled(source):
+        return False, str(public_release.gated())
     return ready, None if ready else "Source integration is unreleased under the source license policy."
 
 
 def require(source):
     ready, reason = availability(source)
     if not ready:
+        if public_release.active() and source in public_release.SOURCE_PORTALS:
+            raise public_release.gated(source)
         raise ResearchError("source_license_unreleased", reason)
 
 
 def operation_allowed(source, operation):
     """A scoped source grant cannot unlock other operations or old cache rows."""
+    if public_release.active() and operation not in public_release.GRANTS.get(source, ()):
+        return False
     scopes = {
         "openfda": {
             "search_recalls",
@@ -163,7 +175,9 @@ def operation_allowed(source, operation):
 
 def require_operation(source, operation):
     require(source)
-    if not operation_allowed(source, operation):
+    if public_release.active() and not operation_allowed(source, operation):
+        raise public_release.gated(source)
+    if not operation_allowed(source, "relate" if operation.startswith("relate:") else operation):
         raise ResearchError(
             "source_license_unreleased", "This source operation is outside the reviewed data projection."
         )
@@ -174,6 +188,42 @@ def notice(source, *, version=None, retrieved_at=None):
     row = review(source)
     if row["release_status"] != "eligible":
         return None
+    if public_release.active() and source in public_release.TERMS:
+        displayed = {"pubmed": "NLM PubMed", "clinical-trials": "ClinicalTrials.gov", "mygene": "MyGene.info",
+                     "ncbi": "NCBI ClinVar", "orange-book": "FDA Orange Book", "gtex": "GTEx Portal",
+                     "cancerhotspots": "Memorial Sloan Kettering Cancer Center Cancer Hotspots",
+                     "orcid": "ORCID Public Data File via the DOI ORCID Index",
+                     "gnomad": "gnomAD", "gwas": "NHGRI-EBI GWAS Catalog", "ols": "Human Phenotype Ontology via OLS",
+                     "openalex": "OpenAlex", "opentargets": "Open Targets Platform", "reactome": "Reactome",
+                     "string": "STRING", "uniprot": "UniProt", "nih-reporter": "NIH RePORTER"}.get(source, source)
+        scope = public_release.source_access(source)
+        message = (
+            f"Source: {displayed}. {scope['content_scope']} "
+            f"Original source: {scope['original_source_url']}. Terms: {public_release.TERMS[source]}."
+        )
+        if source == "pubmed":
+            message += " Bibliographic metadata; cached copies may lag NLM. NLM does not endorse this service."
+        if source == "clinical-trials":
+            message += " U.S. Government registry. Projected study identifiers, title, status, phase, enrollment, countries and structured eligibility fields; sponsor narrative, contacts and results tables excluded."
+            if version:
+                message += f" Data processed by ClinicalTrials.gov: {version}."
+        if source == "gtex":
+            message += " Public aggregate tissue medians. Release currency is not verified; compare with the GTEx Portal. No GTEx endorsement is implied."
+        if source == "ols":
+            message += " HPO terms are used with acknowledgment to the Human Phenotype Ontology project."
+        if source != "reactome":
+            message += f" Data/API license: {row['license']}."
+        if source in {"uniprot", "string"}:
+            message += " Published metadata fields are projected for display."
+        if source == "chembl":
+            message += " Compound identity fields are projected for display."
+        if source == "reactome":
+            message += " CC0 pathway database records; graphics are outside this scope."
+        if version and source != "clinical-trials":
+            message += f" Source release: {version}."
+        if retrieved_at:
+            message += f" Retrieved: {retrieved_at}."
+        return message
     message = f"Source: {source}; data/API license: {row['license']}; terms: {row['evidence'][0]}."
     if row.get("activation_basis") == "owner_default_allow":
         message += " Enabled under owner policy for research use; reuse is conditional on the provider terms linked above (license review: get_capabilities(source=...))."
@@ -216,8 +266,14 @@ def matrix_markdown():
     ]
     for row in manifest["sources"]:
         links = ", ".join(f"[source {n}]({url})" for n, url in enumerate(row["evidence"], 1))
+        profile = row.get("public_profile")
+        reason = row["reason"]
+        if profile:
+            reason += f" Public research profile uses {profile['license']}. {profile['reason']}"
+        if row.get("reviewed_on"):
+            reason += f" Reviewed {row['reviewed_on']}."
         lines.append(
-            f"| `{row['source']}` | {row['license']} | {row['release_status']} | {row['reason']} {links} |"
+            f"| `{row['source']}` | {row['license']} | {row['release_status']} | {reason} {links} |"
         )
     lines += ["", "## Embedded content", ""]
     for row in manifest["embedded_sources"]:

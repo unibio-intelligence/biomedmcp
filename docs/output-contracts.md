@@ -1,6 +1,8 @@
 # Public results and errors
 
-All 13 tools advertise self-contained JSON output schemas through `tools/list`. The ten scientific tools return either a research result or a controlled error envelope. `run_batch`, `get_capabilities` and `get_quota` advertise their own typed envelopes plus the same controlled error. Every envelope identifies `schema_version: "1.0"`. The `biomedmcp://schemas/result` resource provides the scientific result/error schema.
+Every registered tool advertises a self-contained JSON output schema through `tools/list`. The scientific tools return a research result or a controlled error. `run_batch`, `get_capabilities`, `get_quota`, and `read_evidence` each advertise a separate result envelope and the same controlled error. Every envelope carries `schema_version: "1.0"`. Hosted capability results include the build revision when the image identifies the source commit.
+
+Authenticated hosted batches with an explicit key reserve research quota once per caller and request. An identical retry replays the retained results for up to ten minutes. Changed calls require a new key. Transport rate limits still apply, and an expired or evicted result may require a separately charged fresh batch.
 
 Selected scientific records have optional, self-contained schemas at `biomedmcp://schemas/records/{family}` for `literature`, `trial`, `variant`, `expression` and `study`. Read these through Model Context Protocol (MCP) `resources/read` when validating those record families. Reading them does not call any provider. Other sources may return records outside these families.
 

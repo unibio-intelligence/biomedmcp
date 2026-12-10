@@ -146,7 +146,7 @@ async def test_evidence_recovery_uses_the_same_snapshot_across_independent_real_
     assert error.value.code == "evidence_unavailable"
 
 
-async def test_evidence_snapshot_expiry_uses_actual_redis_ttl(workers):
+async def test_legacy_snapshot_uses_actual_redis_ttl_and_keeps_generic_missing_error(workers):
     from biomedmcp.contracts import Provenance
     from biomedmcp.recovery import TTL, EvidenceStore, parse_uri
 
@@ -165,6 +165,101 @@ async def test_evidence_snapshot_expiry_uses_actual_redis_ttl(workers):
     with pytest.raises(ResearchError) as error:
         await store.read(metadata["uri"], scope=workers.scope)
     assert error.value.code == "evidence_unavailable"
+
+
+async def test_delayed_evidence_read_under_shared_redis_pressure(workers, monkeypatch):
+    from datetime import datetime
+
+    from fastmcp import Client
+
+    from biomedmcp import recovery
+    from biomedmcp.contracts import Provenance
+    from biomedmcp.mcp.server import create_server
+
+    monkeypatch.setenv("UBI_PROFILE", "local")
+    monkeypatch.setattr(recovery, "TTL", 4)
+    monkeypatch.setattr(recovery, "MAX_SNAPSHOTS", 4)
+    for runtime in workers.runtimes:
+        monkeypatch.setattr(runtime.cache, "namespace", workers.scope + ":")
+    first, peer = [ResearchService(runtime=runtime) for runtime in workers.runtimes]
+    proof = Provenance(evidence_id="ev_delayed", source="pubmed", content_hash=digest("delayed"))
+    redis = workers.clients[0]
+    namespace = first.runtime.cache.namespace
+
+    async def publish(service, value):
+        result = await service.evidence.publish(value, proof, {}, scope="local")
+        assert result["snapshot_status"] == "available"
+        return result
+
+    def redis_key(result):
+        handle = recovery.parse_uri(result["uri"])[0]
+        return "biomedmcp:result:" + namespace + first.evidence.key("local", handle)
+
+    victim = await publish(first, list(range(60)))
+    expiring = await publish(peer, list(range(60)))
+    deadline = datetime.fromisoformat(victim["expires_at"]).timestamp()
+    assert 3_800 <= await redis.pttl(redis_key(victim)) <= 4_000
+    await asyncio.gather(publish(first, {"load": 1}), publish(peer, {"load": 2}))
+    overflow = await peer.evidence.publish({"load": 3}, proof, {}, scope="local")
+    assert overflow["snapshot_status"] == "unavailable"
+    assert overflow["reason"] == "snapshot_storage_capacity"
+    assert "uri" not in overflow and "action" not in overflow
+
+    async with Client(create_server(service=peer)) as reader:
+        await asyncio.sleep(max(0, deadline - time.time() - 1.1))
+        action = victim["action"]
+        initial = await reader.call_tool_mcp(action["tool"], action["arguments"])
+        page = initial.structured_content
+        assert not initial.is_error and page["value"] == list(range(25))
+        action = page["next_action"]
+        continuation = await reader.call_tool_mcp(action["tool"], action["arguments"])
+        assert not continuation.is_error
+        assert continuation.structured_content["value"] == list(range(25, 50))
+        assert continuation.structured_content["snapshot_sha256"] == victim["snapshot_sha256"]
+
+        assert await redis.pttl(redis_key(victim)) > 0
+        assert await redis.delete(redis_key(victim)) == 1  # Simulate an external storage loss.
+        assert time.time() < deadline
+        evicted = await reader.call_tool_mcp(action["tool"], action["arguments"])
+        assert evicted.is_error
+        assert evicted.structured_content["error"]["code"] == "evidence_evicted"
+        assert await redis.pttl(redis_key(expiring)) > 0
+
+        async with asyncio.timeout(4):
+            while await redis.exists(redis_key(expiring)):
+                await asyncio.sleep(0.03)
+        expired = await reader.call_tool_mcp("read_evidence", expiring["action"]["arguments"])
+        assert expired.is_error
+        assert time.time() >= datetime.fromisoformat(expiring["expires_at"]).timestamp()
+
+        assert expired.structured_content["error"]["code"] == "evidence_expired"
+        await publish(first, {"load": 4})
+
+
+async def test_redis_evidence_reserves_capacity_across_guest_sessions_and_replicas(workers, monkeypatch):
+    from biomedmcp import recovery
+    from biomedmcp.contracts import Provenance
+    from biomedmcp.runtime import anonymous_pagination
+
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    monkeypatch.setattr(recovery, "MAX_SNAPSHOTS_PER_CALLER", 1)
+    for runtime in workers.runtimes:
+        monkeypatch.setattr(runtime.cache, "namespace", workers.scope + ":")
+    first, peer = [ResearchService(runtime=runtime) for runtime in workers.runtimes]
+    proof = Provenance(evidence_id="ev_fair_admission", source="pubmed", content_hash=digest("fixture"))
+
+    async def publish(service, session, network):
+        with anonymous_pagination(scope=session, resource="https://test.invalid/mcp", evidence_owner=network):
+            return await service.evidence.publish({"id": session}, proof, {}, scope=session)
+
+    kept = await publish(first, "session-one", "network-one")
+    rejected = await publish(peer, "session-two", "network-one")
+    other = await publish(peer, "session-three", "network-two")
+    assert rejected["reason"] == "snapshot_storage_capacity"
+    assert other["snapshot_status"] == "available"
+    assert (await peer.evidence.read(kept["uri"], scope="session-one"))["value"] == {"id": "session-one"}
+    with pytest.raises(ResearchError, match="unavailable"):
+        await peer.evidence.read(kept["uri"], scope="session-two")
 
 
 async def test_compressed_large_evidence_is_exact_across_real_redis_replicas(workers):
@@ -204,9 +299,12 @@ async def test_evidence_snapshot_admission_is_atomic_and_bounded_across_real_red
     from biomedmcp.contracts import Provenance
 
     monkeypatch.setattr(recovery, "MAX_SNAPSHOTS", 8)
-    stores = [recovery.EvidenceStore(runtime.cache) for runtime in workers.runtimes]
+    namespace = workers.scope + ":"
+    for runtime in workers.runtimes:
+        monkeypatch.setattr(runtime.cache, "namespace", namespace)
+    stores = [recovery.EvidenceStore(runtime.cache, runtime.cursors.key) for runtime in workers.runtimes]
     proof = Provenance(evidence_id="ev_fixture", source="europepmc", content_hash=digest("fixture"))
-    # Qualify atomic storage/eviction within the codec's four-pending grant.
+    # Qualify atomic admission within the codec's four-pending grant.
     # Worker saturation and cancellation have their own admission regressions.
     values = []
     for offset in range(0, 24, 4):
@@ -218,7 +316,7 @@ async def test_evidence_snapshot_admission_is_atomic_and_bounded_across_real_red
                 )
             )
         )
-    index = "biomedmcp:evidence:{evidence}:index"
+    index = "biomedmcp:evidence:{evidence}:" + namespace + "retained-index"
     keys = await workers.clients[0].zrange(index, 0, -1)
     assert len(keys) == 8
     assert all(await asyncio.gather(*(workers.clients[0].exists(key) for key in keys)))
@@ -226,7 +324,15 @@ async def test_evidence_snapshot_admission_is_atomic_and_bounded_across_real_red
         len(body) <= recovery.SNAPSHOT_BYTES
         for body in await asyncio.gather(*(workers.clients[0].get(key) for key in keys))
     )
-    assert sum(value["snapshot_status"] == "available" for value in values) >= 8
+    for position, result in enumerate(values[:8]):
+        assert result["snapshot_status"] == "available"
+        page = await stores[(position + 1) % 2].read(result["uri"], scope=workers.scope)
+        assert page["value"] == {"index": position}
+        assert page["snapshot_sha256"] == result["snapshot_sha256"]
+    assert all(
+        result["reason"] == "snapshot_storage_capacity" and "uri" not in result
+        for result in values[8:]
+    )
 
 
 async def test_corrupt_real_redis_snapshot_index_cannot_create_orphan_payloads(workers):
@@ -234,7 +340,7 @@ async def test_corrupt_real_redis_snapshot_index_cannot_create_orphan_payloads(w
     from biomedmcp.recovery import EvidenceStore
 
     client = workers.clients[0]
-    index = "biomedmcp:evidence:{evidence}:index"
+    index = "biomedmcp:evidence:{evidence}:retained-index"
     previous = await client.zrange(index, 0, -1, withscores=True)
     before = {key async for key in client.scan_iter(match="biomedmcp:result:{evidence}:*")}
     try:

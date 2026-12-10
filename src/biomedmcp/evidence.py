@@ -40,21 +40,11 @@ async def compose_evidence(result: ResearchResult, *, store, scope, operation) -
     from .public_catalog import validated_action
 
     await retain_composed_recovery(result, store=store, scope=scope, operation=operation)
-    continuation = None
-    if result.next_cursor and result.entity and result.query.get("query"):
-        filters = result.query.get("execution", {}).get("requested_filters", {})
-        continuation = validated_action(
-            {
-                "tool": "search",
-                "arguments": {
-                    "entity": result.entity.value,
-                    "query": result.query["query"],
-                    "limit": result.query.get("limit", 10),
-                    "filters": filters,
-                    "cursor": result.next_cursor,
-                },
-            }
-        )
+    actions = [validated_action(action) for action in result.next_actions]
+    continuation = next(
+        (action for action in actions if result.next_cursor and action["arguments"].get("cursor") == result.next_cursor),
+        None,
+    )
     return Section(
         outcome=result.outcome,
         data={
@@ -65,11 +55,12 @@ async def compose_evidence(result: ResearchResult, *, store, scope, operation) -
             "query": result.query,
             "next_cursor": result.next_cursor,
             "continuation": continuation,
-            "next_actions": [validated_action(action) for action in result.next_actions],
+            "next_actions": actions,
         },
         evidence_ids=[proof.evidence_id for proof in result.provenance],
         warnings=result.warnings,
         truncated=result.truncated,
+        recovery=result.query.get("output_omissions", {}).get("composed_recovery", {}),
     )
 
 
@@ -197,6 +188,11 @@ def deduplicate_articles(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             identities = [*merged.get("identities", []), *old.get("identities", [])]
             if identities:
                 identities = list({digest(identity): identity for identity in identities}.values())
+            date_fields = {}
+            for key in ("publication_dates", "publication_date_matches", "publication_date_orders"):
+                dates = [*merged.get(key, []), *old.get(key, [])]
+                if dates:
+                    date_fields[key] = list({digest(item): item for item in dates}.values())
             # Keep higher-ranked first occurrence's scientific values.
             merged = {
                 **merged,
@@ -205,6 +201,7 @@ def deduplicate_articles(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "is_retracted": retracted,
                 **({"source_assertions": assertions} if assertions else {}),
                 **({"identities": identities} if identities else {}),
+                **date_fields,
                 "evidence_ids": sorted(
                     set(merged.get("evidence_ids", [])) | set(old.get("evidence_ids", []))
                 ),
@@ -357,12 +354,15 @@ def section_from(
             {key: payload[key] for key in HPASourceRecord.model_fields if key in payload}
         )
         version = acquired.source_release
-    if source in {"interpro", "alphamissense", "eve"} and isinstance(payload, dict):
-        version = payload.get("source_release")
-    if source in {"pdb", "uniprot"} and isinstance(payload, dict):
+    if source in {"interpro", "alphamissense", "eve", "pdb", "uniprot", "cancerhotspots", "orcid"} and isinstance(payload, dict):
         version = payload.get("source_release")
     if source == "ncbi" and isinstance(payload, dict) and payload.get("record_type") == "clinvar_assertions":
+        # The record's display name belongs to this approved NCBI route.
+        # Recovery checks registry source IDs, so keep the canonical owner.
+        actual_sources.discard("ClinVar")
         version = payload.get("source_release")
+    if source in {"clinical-trials", "dailymed", "ema", "enrichment", "protein-atlas"} and isinstance(payload, dict) and isinstance(payload.get("source_release"), str):
+        version = payload["source_release"]
     provenance = Provenance(
         evidence_id=evidence_id,
         source=origin,

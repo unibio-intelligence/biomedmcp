@@ -1,5 +1,23 @@
 # Release notes
 
+## 0.3.0
+
+- Read retained evidence in bounded windows with `read_evidence`. Follow returned actions to continue search and related-record pages or to retry eligible dossier sections.
+- Preserve completed dossier sections when an optional provider times out. Report source failures alongside completed evidence.
+- Resolve verified ChEMBL ingredients before querying FDA labels and Orange Book approvals.
+- Support human-readable trial phase and status filters and match ClinicalTrials.gov countries against listed study sites. Include canonical links in trial and Reactome records.
+- Accept copied article identifiers, show PubMed online and print date evidence, and use a verified OpenAlex fallback for article references when Europe PMC is unavailable.
+- Require an explicit assembly for genomic variant coordinates. Discover GWAS ontology traits and distinguish GWAS study accessions from association IDs.
+- List registered tools in `get_capabilities` and report the deployed build revision when it is configured.
+- Normalize trial country aliases before filtering and cursor binding. Use authoritative provider positions for single-source literature date ordering.
+- Add a public research profile with reviewed provider operations, caller-scoped evidence and a pre-dispatch boundary for protected patient input and personal medical requests.
+- List all 49 reviewed providers in the public research profile, with bounded data from 46 and optional exact ORCID iD lookup from a verified CC0 snapshot. Show the scope and original-provider link for each source.
+- Keep admitted evidence snapshots for ten minutes under application cache pressure with a per-caller admission limit. Preserve dossier results when recovery storage is full and distinguish expiration from early storage loss.
+- Report source licenses and known data releases in evidence. Distinguish scoped Reactome pathway data from graphical assets and dated ORCID membership from the live registry.
+- Correct identity handling for Cancer Hotspots, EMA, GWAS, GEO and legacy DOIs. Include provider-reported years in federated date ordering and pin the Human Protein Atlas download to the reviewed release.
+- Ask for an explicit trait, gene or identifier when a public GWAS search supplies ambiguous text. Warn that a trait name with no exact Catalog match does not establish that the trait has no associations.
+- Update the container's SQLite library to 3.55.0, which fixes CVE-2026-119586.
+
 ## 0.2.10
 
 Versions 0.2.7 to 0.2.9 were not published; this entry covers all changes since 0.2.6.

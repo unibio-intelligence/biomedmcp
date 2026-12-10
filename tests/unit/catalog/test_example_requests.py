@@ -18,7 +18,7 @@ async def test_advertised_qualified_pmid_fulltext_reaches_europepmc_without_retr
     assert result.outcome == "data"
     assert result.sections["fulltext"].data["pmcid"] == "PMC123"
     assert len(http.calls) == 2
-    assert http.calls[0][2]["params"]["query"] == 'EXT_ID:"123"'
+    assert http.calls[0][2]["params"]["query"] == 'EXT_ID:"123" AND SRC:MED'
     assert http.calls[1][1].endswith("/PMC123/fullTextXML")
 
 

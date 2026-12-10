@@ -71,6 +71,11 @@ class SearchFilters(StrictModel):
     date_to: date | None = Field(default=None, description="YYYY-MM-DD.")
     phase: str | None = Field(default=None, max_length=32, description="e.g. PHASE2, PHASE3.")
     status: str | None = Field(default=None, max_length=64, description="e.g. RECRUITING, COMPLETED.")
+    country: str | None = Field(default=None, min_length=1, max_length=100,
+                                description="ClinicalTrials.gov site country, independent of site recruitment status.")
+    date_basis: Literal["provider", "online", "print"] | None = Field(
+        default=None, description="Use online or print publication dates for PubMed, or the selected provider's default."
+    )
     open_access: bool | None = None
     no_preprints: bool | None = None
     sort: Literal["relevance", "date", "citations"] | None = None
@@ -101,7 +106,13 @@ class SearchFilters(StrictModel):
     @model_validator(mode="after")
     def dates(self):
         if self.date_from and self.date_to and self.date_from > self.date_to:
-            raise ValueError("date_from must not be after date_to")
+            from pydantic import ValidationError
+
+            raise ValidationError.from_exception_data(type(self).__name__, [
+                {"type": "value_error", "loc": (name,), "input": None,
+                 "ctx": {"error": ValueError("date_from must not be after date_to")}}
+                for name in ("date_from", "date_to")
+            ])
         return self
 
 
@@ -154,6 +165,7 @@ class RelateRequest(StrictModel):
         min_length=1, max_length=512, description="Record ID, e.g. PCSK9, PMID:123 or openalex:A123."
     )
     relation: str = Field(min_length=1, max_length=64)
+    cursor: str | None = Field(default=None, max_length=2048, description="Use the cursor returned by the same relation request.")
     limit: int = Field(default=10, ge=1, le=25)
     species: int = Field(default=9606, gt=0, description="NCBI taxon ID; 9606 is human.")
     assembly: Literal["grch37", "grch38"] | None = Field(

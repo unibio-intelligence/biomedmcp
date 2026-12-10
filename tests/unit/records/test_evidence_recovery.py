@@ -238,7 +238,13 @@ async def test_snapshot_scope_integrity_expiry_and_current_access_are_enforced(c
             scope=scope,
             availability=(lambda source: (False, None)) if case == "source_access" else None,
         )
-    assert error.value.code in {"evidence_unavailable", "evidence_invalid_data", "source_access_denied"}
+    assert error.value.code == {
+        "scope": "evidence_unavailable",
+        "expiry": "evidence_expired",
+        "integrity": "evidence_invalid_data",
+        "revision": "evidence_invalid_data",
+        "source_access": "source_access_denied",
+    }[case]
 
 
 @pytest.mark.asyncio
@@ -547,20 +553,80 @@ async def test_exact_composed_omitted_records_retain_all_supporting_evidence_ids
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("persistent", [False, True])
-async def test_snapshot_family_limits_hold_across_independent_stores(tmp_path, persistent):
-    cache = await LocalState.open(tmp_path / "state") if persistent else ResultCache(max_entries=1000)
-    stores = [EvidenceStore(cache), EvidenceStore(cache)]
+async def test_snapshot_family_limits_hold_across_independent_stores(tmp_path, monkeypatch, persistent):
+    from biomedmcp import recovery
+
+    monkeypatch.setattr(recovery, "MAX_SNAPSHOTS", 64)
+    monkeypatch.setattr(recovery, "MAX_SNAPSHOTS_PER_CALLER", 64)
+    if persistent:
+        caches = [await LocalState.open(tmp_path / "state") for _ in range(2)]
+    else:
+        caches = [ResultCache(max_entries=2)] * 2
+    stores = [EvidenceStore(cache) for cache in caches]
     resources = []
-    for index in range(65):
+    for index in range(64):
         metadata = await stores[index % 2].publish({"index": index}, proof(), {}, scope="one")
         assert metadata["snapshot_status"] == "available"
         resources.append(metadata["uri"])
-    with pytest.raises(ResearchError) as error:
-        await stores[1].read(resources[0], scope="one")
-    assert error.value.code == "evidence_unavailable"
-    assert (await stores[0].read(resources[-1], scope="one"))["value"]["index"] == 64
+    overflow = await stores[1].publish({"index": 64}, proof(), {}, scope="one")
+    assert overflow["snapshot_status"] == "unavailable"
+    assert overflow["reason"] == "snapshot_storage_capacity"
+    assert "uri" not in overflow and "action" not in overflow
+    for index in range(5):
+        await caches[0].put(f"provider:{index}", {"index": index}, 600)
+    assert (await stores[1].read(resources[0], scope="one"))["value"]["index"] == 0
+    assert (await stores[0].read(resources[-1], scope="one"))["value"]["index"] == 63
     if not persistent:
-        assert len([key for key in cache.values if key.startswith("{evidence}:")]) == 64
+        assert len(caches[0].values) == 66
+
+
+@pytest.mark.asyncio
+async def test_one_caller_cannot_exhaust_another_callers_snapshot_budget(monkeypatch):
+    from biomedmcp import recovery
+
+    monkeypatch.setattr(recovery, "MAX_SNAPSHOTS_PER_CALLER", 1)
+    store = EvidenceStore(ResultCache())
+    first = await store.publish({"value": 1}, proof(), {}, scope="one")
+    rejected = await store.publish({"value": 2}, proof(), {}, scope="one")
+    second = await store.publish({"value": 3}, proof(), {}, scope="two")
+    assert rejected["reason"] == "snapshot_storage_capacity"
+    assert (await store.read(first["uri"], scope="one"))["value"] == {"value": 1}
+    assert (await store.read(second["uri"], scope="two"))["value"] == {"value": 3}
+
+
+@pytest.mark.asyncio
+async def test_local_evidence_byte_pressure_preserves_saved_page_state(tmp_path, monkeypatch):
+    from biomedmcp import local_state
+
+    monkeypatch.setattr(local_state, "MAX_EVIDENCE_BYTES", 30)
+    cache = await LocalState.open(tmp_path / "state")
+    assert await cache.put_evidence("{evidence}:fixture", {"value": "x" * 12}, 600, 128)
+    assert not await cache.put_evidence("{evidence}:overflow", {"value": "x" * 12}, 600, 128)
+    await cache.put("provider:next-page", {"position": 2}, 600)
+    assert await cache.get("provider:next-page") == {"position": 2}
+    assert await cache.get("{evidence}:fixture") == {"value": "x" * 12}
+
+
+@pytest.mark.asyncio
+async def test_signed_expiry_does_not_disclose_deadlines_to_other_callers(monkeypatch):
+    from biomedmcp import recovery as evidence
+
+    store = EvidenceStore(ResultCache(), b"snapshot-test-signing-key")
+    _, result = await publish([1, 2], store=store)
+    uri = result["uri"]
+    handle = parse_uri(uri)[0]
+    unsigned, deadline, signature = handle.rsplit("_", 2)
+    tampered = uri.replace(handle, f"{unsigned}_{int(deadline) - 1}_{signature}")
+    monkeypatch.setattr(evidence.time, "time", lambda: int(deadline) / 1000 + 1)
+
+    for resource, scope, code in (
+        (uri, "one", "evidence_expired"),
+        (uri, "other", "evidence_unavailable"),
+        (tampered, "one", "evidence_unavailable"),
+    ):
+        with pytest.raises(ResearchError) as error:
+            await store.read(resource, scope=scope)
+        assert error.value.code == code
 
 
 @pytest.mark.asyncio

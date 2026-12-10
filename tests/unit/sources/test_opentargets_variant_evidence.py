@@ -168,7 +168,8 @@ async def test_signed_cursor_rejects_wrong_context_before_provider_io(provider, 
     elif change == "revision":
         from biomedmcp.native import opentargets_variant_evidence
 
-        monkeypatch.setattr(opentargets_variant_evidence, "REVISION", "biomedmcp/0.3.0")
+        revision = opentargets_variant_evidence.REVISION
+        monkeypatch.setattr(opentargets_variant_evidence, "REVISION", f"{revision}-fixture")
     elif change == "signing_key":
         service.runtime.cursors.key = b"a different synthetic signing key"
     else:

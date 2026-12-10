@@ -76,6 +76,36 @@ async def test_metadata_search_current_post_route_projection_and_unknown_fields(
     assert result["coverage"]["all_matching_records_acquired"]
 
 
+async def test_public_patent_search_follows_emitted_action_with_same_query(wire, monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    ids = ["MX-2008011418-A", "CA-2644905-A1"]
+
+    def grouped(request):
+        params = request.url.params
+        index = int(params["page"]) - 1
+        family = str(index + 1)
+        return {
+            "query": params["query"] + " AND ((pnctry:(US OR EP OR WO OR JP OR CN)))",
+            "matches": 8,
+            "groups": [{"groupValue": family, "doclist": {"numFound": 2, "start": 0, "docs": [{
+                "ucid": ids[index], "fam": family, "pd": 20080922, "pa": ["Fixture"],
+                "title": "FIXTURE-UNREVIEWED",
+            }]}}],
+        }
+
+    calls = wire(grouped)
+    async with Client(create_server(service=ResearchService())) as client:
+        first = (await client.call_tool("search_records", {
+            "entity": "patent", "query": "ezetimibe", "filters": {"source": "surechembl"}, "limit": 1,
+        })).data
+        action = next(action for action in first["next_actions"] if action["tool"] == "search_records")
+        second = (await client.call_tool(action["tool"], action["arguments"])).data
+    assert [row["id"] for page in (first, second) for row in page["records"]] == ids
+    assert [(call.method, call.url.params["page"]) for call in calls] == [("GET", "1"), ("GET", "2")]
+    assert [call.url.params["query"] for call in calls] == ["ezetimibe", "ezetimibe"]
+    assert "FIXTURE-UNREVIEWED" not in str(first) + str(second)
+
+
 @pytest.mark.parametrize(
     "payload",
     [

@@ -155,7 +155,10 @@ def test_shared_qualifier_enforces_read_only_gates_before_contracts():
     script = (ROOT / "scripts/test-local.sh").read_text()
     for command in ("ruff check src/biomedmcp scripts", "python scripts/check-governance.py"):
         assert command in script and script.index(command) < script.index("pytest tests -q")
-    assert "--generated-only" not in script
+    # Only receipt refresh mode defers the receipt check, and then still runs the
+    # full check on the new receipt after the suite.
+    assert script.count("--generated-only") == 1 and "governance_scope=(--generated-only)" in script
+    assert script.index("scripts/qualify-readiness.py") < script.rindex("python scripts/check-governance.py")
     assert "uv run --frozen --no-sync python scripts/check-governance.py" in script
     assert "uv run --frozen --no-sync ruff check" in script
     for command in ("ruff", "python scripts/check-governance.py"):

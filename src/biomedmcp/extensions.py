@@ -7,6 +7,7 @@ batches and sequence regions, and preserve patent range/identity semantics. No s
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import time
@@ -20,6 +21,12 @@ from pydantic import Field, model_validator
 from . import transport as httpx
 from .contracts import FulltextWindow, StrictModel
 from .errors import ResearchError
+from .native.catalog import ADVANCED
+from .native.orcid_snapshot import OrcidSnapshot
+from .native.shapes import collection, invalid_shape
+from .pagination import numeric_total
+from .public_release import active as scoped_release
+from .public_release import gated
 
 DATABASES = {"geo": "gds", "sra": "sra", "genbank": "nuccore"}
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
@@ -67,6 +74,18 @@ class NcbiLinks(StrictModel):
     database: Literal["geo", "sra", "genbank"]
     uid: str = Field(pattern=r"^\d+$", max_length=32)
     destination: Literal["pubmed", "sra", "gds", "bioproject", "biosample"]
+
+
+class CancerStudyReference(StrictModel):
+    study_id: str = Field(pattern=r"^[a-z0-9_]{3,72}$")
+
+
+class ChemReference(StrictModel):
+    inchikey: str = Field(pattern=r"^[A-Z]{14}-[A-Z]{10}-[A-Z]$")
+
+
+class MondoReference(StrictModel):
+    mondo_id: str = Field(pattern=r"^MONDO:[0-9]{7}$")
 
 
 class AuthorRecord(StrictModel):
@@ -160,6 +179,7 @@ class Empty(StrictModel):
 
 
 MODELS = {
+    "cbioportal": {"get_study_reference": CancerStudyReference},
     "ncbi-records": {"search": NcbiSearch, "get": NcbiGet, "links": NcbiLinks},
     "orcid": {"get": AuthorRecord},
     "article-content": {"read": ArticleContent},
@@ -169,6 +189,11 @@ MODELS = {
         op: StudyRequest
         for op in ("query", "cohort", "survival", "compare", "co_occurrence", "filter", "top_mutated")
     },
+}
+PROFILE_MODELS = {
+    "mychem": {"get_pubchem_reference": ChemReference},
+    "mydisease": {"get_mondo_annotation": MondoReference},
+    "monarch": {"get_mondo_reference": MondoReference},
 }
 MODELS["study"]["list"] = Empty
 
@@ -200,6 +225,7 @@ class ExtendedSources:
 
         self.literature = Literature(http)
         self.variants = Variants(http)
+        self.orcid_snapshot = OrcidSnapshot()
         self._ops_token = None
         self._ops_expires = 0
         self._ops_lock = asyncio.Lock()
@@ -209,7 +235,17 @@ class ExtendedSources:
 
     @property
     def sources(self):
-        return set(MODELS)
+        return set(MODELS) | (set(PROFILE_MODELS) if scoped_release() else set())
+
+    def operation_models(self, source):
+        if scoped_release() and source in PROFILE_MODELS:
+            return PROFILE_MODELS[source]
+        return MODELS.get(source, {})
+
+    def advanced_operations(self, source):
+        if scoped_release() and source in PROFILE_MODELS:
+            return PROFILE_MODELS[source].keys()
+        return ADVANCED.get(source, ())
 
     def studies(self):
         registry = self._study_snapshot.get()
@@ -285,17 +321,28 @@ class ExtendedSources:
                 "input_schema": model.model_json_schema(),
                 "description": f"Typed {source} {name} operation.",
             }
-            for name, model in MODELS.get(source, {}).items()
+            for name, model in self.operation_models(source).items()
         ]
 
     def validate(self, source, operation, params):
         available, reason = self.availability(source)
         if not available:
             raise ResearchError("source_unavailable", reason or "Unknown source")
-        model = MODELS.get(source, {}).get(operation)
+        model = self.operation_models(source).get(operation)
         if model is None:
             raise ResearchError("unknown_operation", "Inspect get_capabilities for source operations.")
         request = model.model_validate(params)
+        if source == "ncbi-records" and scoped_release() and (
+            not isinstance(request, NcbiGet) or request.database != "geo"
+            or not re.fullmatch(r"GSE[1-9][0-9]*", request.accession) or request.strand != 1
+        ):
+            raise gated(source)
+        if source == "enrichment" and scoped_release():
+            if request.organism != "hsapiens" or (
+                "sources" in request.model_fields_set and request.sources != ["REAC"]
+            ):
+                raise gated(source)
+            request = request.model_copy(update={"sources": ["REAC"]})
         if source == "study" and operation != "list":
             if request.study not in self.studies():
                 raise ResearchError("study_unavailable", "The study is not an installed public release.")
@@ -343,6 +390,12 @@ class ExtendedSources:
                 return await getattr(self.variants, operation)(**request.model_dump())
             if source == "ncbi-records":
                 return await self.ncbi(operation, request)
+            if source == "cbioportal":
+                return await self.cancer_study_reference(request.study_id)
+            if source == "mychem":
+                return await self.pubchem_reference(request.inchikey)
+            if source in {"monarch", "mydisease"}:
+                return await self.mondo_reference(source, request.mondo_id)
             if source == "article-content":
                 return await self.literature.fulltext(
                     request.id,
@@ -353,6 +406,8 @@ class ExtendedSources:
                     offset=request.offset,
                 )
             if source == "orcid":
+                if scoped_release():
+                    return await self.orcid_snapshot.lookup(request.orcid)
                 async with httpx.AsyncClient() as client:
                     response = await client.get(
                         f"https://pub.orcid.org/v3.0/{request.orcid}/record",
@@ -380,7 +435,83 @@ class ExtendedSources:
     async def eutils(self, endpoint, params, *, xml=False):
         return await self.literature.eutils(endpoint, params, xml=xml)
 
+    async def cancer_study_reference(self, study_id):
+        origin = "https://www.cbioportal.org"
+        data = await self.literature.http.get(origin + "/api/studies/" + study_id)
+        if not isinstance(data, dict) or data.get("studyId") != study_id:
+            raise ResearchError("identity_mismatch", "cBioPortal did not confirm the requested study.")
+        if data.get("publicStudy") is not True or data.get("readPermission") is not True:
+            raise gated("cbioportal")
+        name, cancer_type, references = data.get("name"), data.get("cancerTypeId"), data.get("pmid") or ""
+        if (
+            not isinstance(name, str) or not name.strip() or not isinstance(cancer_type, str)
+            or not isinstance(references, str)
+        ):
+            invalid_shape()
+        pmids = list(dict.fromkeys(part.strip() for part in references.split(",") if part.strip()))
+        if any(not re.fullmatch(r"[1-9][0-9]*", pmid) for pmid in pmids):
+            invalid_shape()
+        return {
+            "source": "cbioportal", "study_id": study_id, "name": name, "cancer_type_id": cancer_type,
+            "pmids": pmids, "url": origin + "/study/summary?id=" + study_id,
+        }
+
+    async def pubchem_reference(self, inchikey):
+        record = await self.literature.http.get("https://mychem.info/v1/chem/" + inchikey,
+                                                params={"fields": "pubchem.cid,pubchem.inchikey"})
+        if not isinstance(record, dict) or record.get("_id") != inchikey:
+            raise ResearchError("identity_mismatch", "MyChem did not confirm the requested InChIKey.")
+        pubchem = record.get("pubchem")
+        if not isinstance(pubchem, dict):
+            raise ResearchError("source_unavailable", "MyChem returned no qualified PubChem record.")
+        cid = pubchem.get("cid")
+        if (
+            pubchem.get("inchikey") != inchikey or type(cid) is not int or cid < 1
+            or pubchem.get("_license") not in {"http://bit.ly/2AqoLOc", "https://bit.ly/2AqoLOc",
+                                              "https://www.ncbi.nlm.nih.gov/home/about/policies/"}
+        ):
+            invalid_shape()
+        return {
+            "source": "mychem", "inchikey": inchikey, "pubchem_cid": cid,
+            "url": f"https://pubchem.ncbi.nlm.nih.gov/compound/{cid}",
+            "primary_source": {"name": "PubChem", "license": "https://www.ncbi.nlm.nih.gov/home/about/policies/"},
+        }
+
+    async def mondo_reference(self, source, mondo_id):
+        http = self.literature.http
+        if source == "mydisease":
+            data = await http.get("https://mydisease.info/v1/disease/" + mondo_id,
+                                  params={"fields": "mondo.mondo,mondo.label"})
+            term = data.get("mondo") if isinstance(data, dict) and data.get("_id") == mondo_id else None
+            valid = isinstance(term, dict) and term.get("mondo") == mondo_id
+            name = term.get("label") if valid else None
+        else:
+            data = await http.get("https://api.monarchinitiative.org/v3/api/entity/" + mondo_id)
+            valid = (isinstance(data, dict) and data.get("id") == mondo_id
+                     and data.get("category") == "biolink:Disease" and data.get("deprecated") in (None, False))
+            name = data.get("name") if valid else None
+        if not isinstance(name, str) or not name.strip():
+            raise ResearchError("identity_mismatch", "The provider did not confirm the requested MONDO disease term.")
+        # Compare with the defining ontology before accepting an aggregator's label.
+        reference = await http.get("https://www.ebi.ac.uk/ols4/api/ontologies/mondo/terms",
+                                   params={"obo_id": mondo_id, "size": 2})
+        terms = collection(reference, ("_embedded", "terms"))
+        if len(terms) != 1 or any(
+            row.get("obo_id") != mondo_id or row.get("label") != name or row.get("ontology_name") != "mondo"
+            or row.get("is_defining_ontology") is not True or row.get("is_obsolete") is not False
+            for row in terms
+        ):
+            raise ResearchError("identity_mismatch", "The defining ontology did not confirm the provider's term.")
+        return {
+            "source": source, "id": mondo_id, "label": name,
+            "url": "https://monarchinitiative.org/disease/" + mondo_id,
+            "primary_source": {"name": "Mondo Disease Ontology", "license": "CC-BY-4.0",
+                               "url": "https://mondo.monarchinitiative.org/"},
+        }
+
     async def ncbi(self, operation, request):
+        if scoped_release():
+            return await self.geo_series(request.accession)
         db = DATABASES[request.database]
         if operation == "links":
             result = await self.eutils(
@@ -482,6 +613,50 @@ class ExtendedSources:
                 )
         return output
 
+    async def geo_series(self, accession):
+        found = await self.eutils("esearch", {
+            "db": "gds", "term": f"{accession}[Accession] AND gse[ETYP]",
+            "retmax": 10, "retmode": "json",
+        })
+        ids = collection(found, ("esearchresult", "idlist"), element=str)
+        total = numeric_total(found["esearchresult"].get("count"))
+        if (
+            total is None or total != len(ids) or len(set(ids)) != len(ids)
+            or any(not re.fullmatch(r"[1-9][0-9]*", uid) for uid in ids)
+        ):
+            invalid_shape()
+        records = []
+        if ids:
+            result = await self.eutils("esummary", {"db": "gds", "id": ",".join(ids), "retmode": "json"})
+            observed = collection(result, ("result", "uids"), element=str)
+            if set(observed) != set(ids) or len(observed) != len(ids):
+                invalid_shape()
+            for uid in observed:
+                row = result["result"].get(uid)
+                if not isinstance(row, dict) or row.get("uid") != uid or row.get("error"):
+                    invalid_shape()
+                if row.get("accession") != accession:
+                    continue
+                taxon = row.get("taxon")
+                if not isinstance(taxon, str) or not taxon.strip():
+                    invalid_shape()
+                if taxon != "Homo sapiens":
+                    raise gated("ncbi-records")
+                count = row.get("n_samples")
+                if (
+                    not isinstance(row.get("title"), str) or not row["title"].strip()
+                    or type(count) is not int or count < 0
+                ):
+                    invalid_shape()
+                records.append({
+                    "id": accession, "title": row["title"], "species": 9606,
+                    "reported_sample_count": count,
+                    "url": f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={accession}",
+                })
+            if len(records) != 1:
+                raise ResearchError("identity_mismatch", "GEO did not attest one exact human Series accession.")
+        return {"source": "ncbi-records", "records": records, "url": "https://www.ncbi.nlm.nih.gov/geo/"}
+
     async def ops(self, path, params=None):
         async with self._ops_lock:
             if self._ops_expires < time.monotonic():
@@ -554,13 +729,14 @@ class ExtendedSources:
         }
 
     async def enrich(self, request):
+        public = scoped_release()
         query = {
             "organism": request.organism,
             "query": request.genes,
             "sources": request.sources,
             "user_threshold": request.significance_threshold,
             "significance_threshold_method": "g_SCS",
-            "no_evidences": False,
+            "no_evidences": public,
             "all_results": False,
         }
         if request.background:
@@ -569,6 +745,36 @@ class ExtendedSources:
             response = await client.post("https://biit.cs.ut.ee/gprofiler/api/gost/profile/", json=query)
             response.raise_for_status()
             data = response.json()
+        if public:
+            rows = collection(data, ("result",))
+            meta = data.get("meta")
+            release = meta.get("version") if isinstance(meta, dict) else None
+            if not isinstance(release, str) or not release:
+                invalid_shape()
+            records = []
+            for row in rows:
+                term, name, p_value = row.get("native"), row.get("name"), row.get("p_value")
+                counts = {key: row.get(key) for key in ("effective_domain_size", "intersection_size",
+                                                        "query_size", "term_size")}
+                if (
+                    row.get("source") != "REAC" or not isinstance(term, str)
+                    or not re.fullmatch(r"REAC:R-HSA-[0-9]+", term)
+                    or not isinstance(name, str) or not name.strip()
+                    or type(p_value) not in {float, int} or not math.isfinite(p_value) or not 0 <= p_value <= 1
+                    or any(type(value) is not int or value < 0 for value in counts.values())
+                ):
+                    invalid_shape()
+                records.append({
+                    "id": term, "name": name, "p_value": p_value, "reference": "Reactome", **counts,
+                    "url": "https://reactome.org/content/detail/" + term.removeprefix("REAC:"),
+                })
+            return {
+                "source": "enrichment", "source_release": release, "records": records[:request.limit],
+                "truncated": len(records) > request.limit, "organism": request.organism,
+                "multiple_testing": "g:SCS", "threshold": request.significance_threshold,
+                "background": request.background or "provider annotated-gene background",
+                "url": "https://biit.cs.ut.ee/gprofiler/",
+            }
         return {
             "source": "g:Profiler",
             "records": data.get("result", [])[: request.limit],

@@ -23,7 +23,7 @@ from redis.exceptions import RedisError
 
 from .contracts import Provenance, StrictModel
 from .errors import ResearchError
-from .native import REVISION
+from .native import PREVIOUS_REVISION, REVISION
 from .runtime import digest, public_continuation_resource, remaining_budget
 from .snapshot_codec import VALUE_BYTES, PackingError, pack, unpack, workers
 
@@ -33,11 +33,14 @@ SNAPSHOT_BYTES = 1_000_000
 RESOURCE_BYTES = 65_536
 PREFERRED_RESOURCE_BYTES = 16_384
 TTL = 600
-MAX_SNAPSHOTS = 64
+MAX_SNAPSHOTS = 128
+MAX_SNAPSHOTS_PER_CALLER = 16
 MAX_OMISSIONS = 32
 ITEM_RANGE = 100
 POINTER_BYTES = 1024
-HANDLE = r"(?:[a-f0-9]{32}|public_[a-f0-9]{32}_[a-f0-9]{64})"
+LEGACY_PUBLIC_HANDLE = r"public_[a-f0-9]{32}_[a-f0-9]{64}"
+SIGNED_HANDLE = r"(?:scoped|public)_[a-f0-9]{32}_[1-9][0-9]{0,12}_[a-f0-9]{64}"
+HANDLE = rf"(?:[a-f0-9]{{32}}|{LEGACY_PUBLIC_HANDLE}|{SIGNED_HANDLE})"
 URI = re.compile(
     rf"^biomedmcp://evidence/({HANDLE})/(root|p_[A-Za-z0-9_-]{{1,1366}})/(0|[1-9]\d{{0,6}})/([1-9]\d{{0,3}})$"
 )
@@ -45,6 +48,10 @@ URI = re.compile(
 
 def invalid_resource():
     return ResearchError("invalid_resource", "Use an evidence resource URI supplied by this service.")
+
+
+def expired_evidence():
+    return ResearchError("evidence_expired", "The evidence snapshot reached its expiration time.")
 
 
 def pointer_child(pointer, key):
@@ -253,53 +260,71 @@ class EvidenceResponse(RecoveryModel):
     omissions_count: int = Field(ge=0)
     omissions_truncated: bool
     next_uri: str | None
+    next_action: dict[str, Any] | None = None
     value_omitted: str | None = None
 
 
 class EvidenceStore:
-    # One cluster slot; all replicas share this bounded family. Expired index
-    # members are removed before oldest-snapshot eviction. Redis payload is
-    # <= 64 MB; its bounded index remains until entries are replaced or cleared.
+    # One cluster slot, with a shared admission limit across replicas. A full
+    # family rejects new snapshots until an existing entry expires or disappears.
     PUT = """
-local now=redis.call('TIME'); local ms=tonumber(now[1])*1000+math.floor(tonumber(now[2])/1000)
-local expired=redis.call('ZRANGEBYSCORE',KEYS[2],'-inf',ms-tonumber(ARGV[2])*1000)
-for _,key in ipairs(expired) do if redis.call('EXISTS',key)==0 then redis.call('ZREM',KEYS[2],key) end end
-redis.call('ZADD',KEYS[2],ms,KEYS[1])
-local surplus=redis.call('ZCARD',KEYS[2])-tonumber(ARGV[3])
-if surplus>0 then
-  local old=redis.call('ZRANGE',KEYS[2],0,surplus-1)
-  for _,key in ipairs(old) do redis.call('DEL',key); redis.call('ZREM',KEYS[2],key) end
+local function full(index, limit)
+  if redis.call('ZCARD',index)<limit then return false end
+  for _,key in ipairs(redis.call('ZRANGE',index,0,-1)) do
+    if redis.call('EXISTS',key)==0 then redis.call('ZREM',index,key) end
+  end
+  return redis.call('ZCARD',index)>=limit
 end
-if not redis.call('ZSCORE',KEYS[2],KEYS[1]) then return 0 end
-redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2])
+if full(KEYS[2],tonumber(ARGV[3])) or full(KEYS[3],tonumber(ARGV[4])) then return 0 end
+if not redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2],'NX') then return 0 end
+for index=2,3 do
+  local indexed=redis.pcall('ZADD',KEYS[index],0,KEYS[1])
+  if type(indexed)=='table' and indexed.err then
+    redis.call('DEL',KEYS[1])
+    if index==3 then redis.call('ZREM',KEYS[2],KEYS[1]) end
+    return redis.error_reply(indexed.err)
+  end
+end
+redis.call('EXPIRE',KEYS[3],ARGV[2])
 return 1
 """
 
     def __init__(self, cache, signing_key=None):
         self.cache = cache
-        self.signing_key = signing_key
+        self.signing_key = signing_key if signing_key is not None else getattr(cache, "signing_key", None)
 
-    def public_scope(self, scope):
+    def public_scope(self, scope, *, revision=None):
+        from .public_release import active
+
+        if active():
+            return None
         resource = public_continuation_resource(scope)
         if resource is None or not self.signing_key:
             return None
-        return "public-evidence:" + digest({"resource": resource, "implementation": REVISION})
+        return "public-evidence:" + digest({"resource": resource, "implementation": revision or REVISION})
 
     def signature(self, handle, scope):
         return hmac.new(self.signing_key, ("public-evidence-v1:" + scope + ":" + handle).encode(),
                         hashlib.sha256).hexdigest()
 
+    def signed_signature(self, handle, scope, revision):
+        return hmac.new(self.signing_key, ("evidence-v2:" + digest([handle, scope, revision])).encode(),
+                        hashlib.sha256).hexdigest()
+
     @staticmethod
-    def key(scope, handle):
-        return "{evidence}:" + digest({"scope": scope, "implementation": REVISION}) + ":" + handle
+    def key(scope, handle, *, revision=None):
+        return "{evidence}:" + digest({"scope": scope, "implementation": revision or REVISION}) + ":" + handle
 
     async def publish(self, value, proof, recovery, *, scope, view="acquired_evidence_range"):
+        from .runtime import evidence_admission_scope
+
         recovery = {"schema_version": "1.0", "redacted": False, **recovery, "snapshot_status": "unavailable"}
         proofs = proof if isinstance(proof, list) else [proof]
         if not proofs or len(proofs) > 64:
             return {**recovery, "reason": "snapshot_provenance_budget"}
         # Only the trusted anonymous host context can opt public acquisitions
         # into transferable recovery. Account and BYOK snapshots stay scoped.
+        admission_scope = evidence_admission_scope(scope)
         public_scope = self.public_scope(scope)
         if public_scope is not None:
             scope = public_scope
@@ -316,10 +341,11 @@ return 1
         recovery["redacted"] = redacted
         if packed["encoded_value"] is not None and len(packed["encoded_value"]) > SNAPSHOT_BYTES:
             return {**recovery, "reason": "snapshot_byte_budget"}
+        expires_ms = int(time.time() * 1000) + TTL * 1000
         body = Snapshot(
             implementation=REVISION,
             scope_sha256=digest(scope),
-            expires_at=time.time() + TTL,
+            expires_at=expires_ms / 1000,
             provenance=proofs,
             view=view,
             **packed,
@@ -332,41 +358,43 @@ return 1
         if len(encoded.encode()) > SNAPSHOT_BYTES:
             return {**recovery, "reason": "snapshot_byte_budget"}
         handle = secrets.token_hex(16)
-        if public_scope is not None:
-            handle = "public_" + handle + "_" + self.signature(handle, scope)
+        if self.signing_key:
+            prefix = "public" if public_scope is not None else "scoped"
+            handle = f"{prefix}_{handle}_{expires_ms}"
+            handle += "_" + self.signed_signature(handle, scope, REVISION)
         key = self.key(scope, handle)
+        namespace = getattr(self.cache, "namespace", "")
         try:
             async with asyncio.timeout(remaining_budget(2)):
                 redis = getattr(self.cache, "redis", None)
                 if redis is not None:
+                    index = "biomedmcp:evidence:{evidence}:" + namespace + "retained-index"
                     stored = await redis.eval(
                         self.PUT,
-                        2,
-                        "biomedmcp:result:" + key,
-                        "biomedmcp:evidence:{evidence}:index",
+                        3,
+                        "biomedmcp:result:" + namespace + key,
+                        index,
+                        index + ":caller:" + digest(admission_scope),
                         encoded,
                         TTL,
                         MAX_SNAPSHOTS,
+                        MAX_SNAPSHOTS_PER_CALLER,
                     )
                 else:
-                    stored = await self.cache.put(key, body, TTL)
-                    memory = getattr(self.cache, "values", None)
-                    if memory is not None:
-                        keys = [name for name in memory if name.startswith("{evidence}:")]
-                        for old in keys[: max(0, len(keys) - MAX_SNAPSHOTS)]:
-                            memory.pop(old, None)
-                        stored = stored and key in memory
+                    put_evidence = getattr(self.cache, "put_evidence", None)
+                    stored = (await put_evidence(key, body, TTL, MAX_SNAPSHOTS) if put_evidence
+                              else await self.cache.put(key, body, TTL))
         except (RedisError, OSError, TimeoutError, ResearchError):
             return {**recovery, "reason": "snapshot_storage_unavailable"}
         if not stored:
-            return {**recovery, "reason": "snapshot_storage_budget"}
+            return {**recovery, "reason": "snapshot_storage_capacity"}
         omission_links(recovery, safe, handle)
         metadata = {
             **recovery,
             "snapshot_status": "available",
             "uri": resource_uri(handle),
+            "action": {"tool": "read_evidence", "arguments": {"uri": resource_uri(handle)}},
             "expires_at": datetime.fromtimestamp(body["expires_at"], UTC).isoformat(),
-            "eviction": "May expire earlier under cache pressure.",
             "snapshot_sha256": body["snapshot_sha256"],
             "value_sha256": body["value_sha256"],
             "value_utf8_bytes": body["value_utf8_bytes"],
@@ -378,13 +406,40 @@ return 1
 
     async def read(self, uri, *, scope, availability=None):
         handle, pointer, start, count = parse_uri(uri)
-        if handle.startswith("public_"):
-            public_scope = self.public_scope(scope)
-            _, nonce, signature = handle.split("_")
-            if public_scope is None or not hmac.compare_digest(signature, self.signature(nonce, public_scope)):
-                raise ResearchError("evidence_unavailable", "Public evidence recovery grant is unavailable for this resource.")
-            scope = public_scope
-        value = await self.cache.get(self.key(scope, handle))
+        from .public_release import active
+
+        revisions = (REVISION,) if active() else (REVISION, PREVIOUS_REVISION)
+        requested_scope = scope
+        signed = re.fullmatch(SIGNED_HANDLE, handle) is not None
+        expires_at = None
+        value = None
+        for revision in revisions:
+            scope = requested_scope
+            if handle.startswith("public_"):
+                public_scope = self.public_scope(requested_scope, revision=revision)
+                if public_scope is None:
+                    continue
+                if not signed:
+                    _, nonce, signature = handle.split("_")
+                    if not hmac.compare_digest(signature, self.signature(nonce, public_scope)):
+                        continue
+                scope = public_scope
+            if signed:
+                unsigned, signature = handle.rsplit("_", 1)
+                if not self.signing_key or not hmac.compare_digest(
+                    signature, self.signed_signature(unsigned, scope, revision)
+                ):
+                    continue
+                expires_at = int(unsigned.rsplit("_", 1)[1]) / 1000
+                if expires_at <= time.time():
+                    raise expired_evidence()
+            value = await self.cache.get(self.key(scope, handle, revision=revision))
+            if value is not None:
+                break
+            if expires_at is not None:
+                if expires_at <= time.time():
+                    raise expired_evidence()
+                raise ResearchError("evidence_evicted", "The evidence snapshot was lost from storage before its expiration.")
         if value is None:
             raise ResearchError(
                 "evidence_unavailable",
@@ -396,8 +451,8 @@ return 1
             if (
                 snapshot.snapshot_sha256 != expected
                 or snapshot.scope_sha256 != digest(scope)
-                or snapshot.implementation != REVISION
-                or snapshot.expires_at <= time.time()
+                or snapshot.implementation != revision
+                or (expires_at is not None and snapshot.expires_at != expires_at)
             ):
                 raise ValueError()
             if len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode()) > SNAPSHOT_BYTES:
@@ -407,8 +462,10 @@ return 1
                 "evidence_invalid_data",
                 "Stored evidence snapshot failed integrity validation; repeat the original request.",
             ) from None
+        if snapshot.expires_at <= time.time():
+            raise expired_evidence()
         if availability is not None and any(
-            not availability(source)[0]
+            not availability("ncbi" if proof.source == "ncbi" and source == "ClinVar" else source)[0]
             for proof in snapshot.provenance
             for source in {proof.source, *proof.sources}
         ):
@@ -428,9 +485,7 @@ return 1
                 "evidence_invalid_data", "Stored evidence failed decoding validation."
             ) from None
         if snapshot.expires_at <= time.time():
-            raise ResearchError(
-                "evidence_unavailable", "Evidence expired during decoding; repeat the request."
-            )
+            raise expired_evidence()
         selected = select_pointer(decoded, pointer)
         return bounded_read(snapshot, handle, pointer, selected, start, count, full_value=decoded)
 
@@ -530,6 +585,8 @@ def bounded_read(snapshot, handle, pointer, selected, start, count, *, full_valu
         "next_uri": resource_uri(handle, pointer, end, requested_count) if end < total else None,
         "result_sha256": "0" * 64,
     }
+    if result["next_uri"]:
+        result["next_action"] = {"tool": "read_evidence", "arguments": {"uri": result["next_uri"]}}
     omission_links(result, full_value, handle)
     if (
         isinstance(selected, list)

@@ -7,7 +7,12 @@ and transcription factor regulation.
 """
 
 import asyncio
+import re
+
 from biomedmcp import transport as httpx
+from biomedmcp.errors import ResearchError
+from biomedmcp.native.shapes import collection, invalid_shape
+from biomedmcp.public_release import active, gated
 from fastmcp import FastMCP
 
 # Import ToolAnnotations for Anthropic compliance
@@ -26,6 +31,58 @@ mcp = FastMCP("omnipath")
 
 # OmniPath API base URL
 API_BASE = "https://omnipathdb.org"
+SIGNOR_URL = "https://signor.uniroma2.it/"
+SIGNOR_LICENSE = "https://creativecommons.org/licenses/by/4.0/"
+
+
+async def public_interactions(proteins, sources, types, datasets, limit):
+    if sources not in (None, "SIGNOR") or types is not None or datasets not in (None, "omnipath"):
+        raise gated("omnipath")
+    if (
+        not isinstance(proteins, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,32}", proteins)
+        or type(limit) is not int or limit < 1
+    ):
+        raise ResearchError("invalid_parameters", "Use one human protein gene symbol or UniProt accession.")
+    params = {
+        "format": "json", "genesymbols": 1, "partners": proteins.upper(), "organisms": 9606,
+        "license": "commercial", "resources": "SIGNOR", "datasets": "omnipath", "fields": "evidences",
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(API_BASE + "/interactions", params=params)
+        response.raise_for_status()
+        rows = collection(response.json(), ())
+    records = []
+    for row in rows:
+        names = {field: row.get(field) for field in ("source", "target", "source_genesymbol", "target_genesymbol")}
+        if (
+            any(not isinstance(identity, str) or not identity for identity in names.values())
+            or proteins.upper() not in {identity.upper() for identity in names.values()}
+        ):
+            invalid_shape()
+        evidence = row.get("evidences")
+        assertions = []
+        for assertion in ("directed", "positive", "negative", "undirected"):
+            entries = collection(evidence, (assertion,))
+            for entry in entries:
+                if entry.get("resource") != "SIGNOR" or entry.get("via") is not None:
+                    continue
+                references = collection(entry, ("references",), element=str)
+                if entry.get("dataset") != "omnipath" or any(
+                    not re.fullmatch(r"[1-9][0-9]*", pmid) for pmid in references
+                ):
+                    invalid_shape()
+                assertions.append({"type": assertion, "pmids": references})
+        if assertions:
+            records.append({
+                "source_uniprot": names["source"], "target_uniprot": names["target"],
+                "source_gene": names["source_genesymbol"], "target_gene": names["target_genesymbol"],
+                "species": 9606, "resource": "SIGNOR", "assertions": assertions,
+            })
+    return {
+        "source": "omnipath", "records": records[:min(limit, 25)], "qualified_count": len(records),
+        "truncated": len(records) > min(limit, 25), "url": API_BASE + "/",
+        "primary_source": {"name": "SIGNOR", "url": SIGNOR_URL, "license": SIGNOR_LICENSE},
+    }
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
@@ -53,6 +110,8 @@ async def get_interactions(
         get_interactions(proteins="TP53")
         get_interactions(proteins="EGFR,ERBB2", types="post_translational")
     """
+    if active():
+        return await public_interactions(proteins, sources, types, datasets, limit)
     async with httpx.AsyncClient(timeout=30.0) as client:
         url = f"{API_BASE}/interactions"
         params = {"format": "json"}

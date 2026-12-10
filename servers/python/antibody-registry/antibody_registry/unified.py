@@ -4,6 +4,7 @@ import re
 
 from biomedmcp import transport as httpx
 from biomedmcp.errors import ResearchError, provider_boundary
+from biomedmcp.public_release import active, gated
 from biomedmcp.source_licensing import require_operation
 
 BASE_URL = "https://www.antibodyregistry.org"
@@ -13,6 +14,9 @@ class UnifiedAntibodyTools:
     async def query_antibody(self, query_type, query, limit=25, page=1):
         with provider_boundary("antibody-registry"):
             require_operation("antibody-registry", "query_antibody")
+            public = active()
+            if public and query_type != "details":
+                raise gated("antibody-registry")
             if (
                 query_type not in {"search", "details"}
                 or not isinstance(query, str)
@@ -73,9 +77,20 @@ class UnifiedAntibodyTools:
                     not isinstance(row, dict)
                     or type(row.get("abId")) is not int
                     or row["abId"] <= 0
+                    or len(str(row["abId"])) > 16
                     or not isinstance(row.get("abName"), str)
                 ):
                     raise ResearchError("invalid_source_response", "Invalid antibody registry identity.")
+            if public:
+                identifiers = sorted({row["abId"] for row in records})
+                if identifiers and identifiers != [int(identifier)]:
+                    raise ResearchError("identity_mismatch", "The registry did not confirm the requested RRID.")
+                return {
+                    "source": "antibody-registry",
+                    "records": [{
+                        "id": f"RRID:AB_{value}", "url": f"{BASE_URL}/AB_{value}",
+                    } for value in identifiers],
+                }
             result["source"] = "antibody-registry"
             result["access_mode"] = "public website read endpoints; stable API support unqualified"
             result["scientific_limitations"] = (

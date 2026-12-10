@@ -269,6 +269,46 @@
       ]
     },
     {
+      "source": "cbioportal",
+      "schema_available": true,
+      "health": "not_probed",
+      "reason": null,
+      "license_review": {
+        "source": "cbioportal",
+        "review_status": "permissive",
+        "release_status": "eligible",
+        "license": "ODbL-1.0",
+        "evidence": [
+          "https://docs.cbioportal.org/user-guide/faq/"
+        ],
+        "scope": "Current implemented API and returned data",
+        "reason": "Share-alike accepted by the owner. Preserve attribution, the upstream data license, applicable derivative-database obligations and study-specific notices; Apache-2.0 applies to integration code only.",
+        "byok": "not_applicable"
+      },
+      "operation_count": 1,
+      "operations": [
+        {
+          "name": "get_study_reference",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "study_id": {
+                "pattern": "^[a-z0-9_]{3,72}$",
+                "title": "Study Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "study_id"
+            ],
+            "title": "CancerStudyReference",
+            "type": "object"
+          },
+          "description": "Typed cbioportal get_study_reference operation."
+        }
+      ]
+    },
+    {
       "source": "chembl",
       "schema_available": true,
       "health": "not_probed",
@@ -3437,6 +3477,16 @@
         ],
         "scope": "Current implemented API and returned data",
         "reason": "Enabled for the declared free research service only. Public API terms prohibit reuse fees and use with a revenue-generating product/service; paid platform use is outside this activation.",
+        "public_profile": {
+          "review_status": "permissive",
+          "license": "CC0-1.0",
+          "scope": "Exact membership in a dated public ORCID iD snapshot",
+          "evidence": [
+            "https://info.orcid.org/public-data-file-use-policy/",
+            "https://doi.org/10.5281/zenodo.24499341"
+          ],
+          "reason": "The profile uses a public data file derived index with iDs and original profile URLs. It does not query the live Public API."
+        },
         "byok": "not_applicable",
         "activation_basis": "owner_default_allow"
       },
@@ -3754,8 +3804,16 @@
           "https://reactome.org/license",
           "https://www.reactome.org/about/news/97-updated-license-agreement"
         ],
-        "scope": "Current implemented API and returned data",
-        "reason": "Source data/output license permits commercial reuse with attribution; preserve source, changes and applicable third-party notices.",
+        "scope": "CC0 pathway database data and separately licensed pathway illustrations",
+        "reason": "Reactome database records are CC0. Pathway illustrations use CC-BY-4.0 and require attribution.",
+        "public_profile": {
+          "license": "CC0-1.0",
+          "scope": "Pathway database records and membership only",
+          "evidence": [
+            "https://reactome.org/license"
+          ],
+          "reason": "This profile includes database records and excludes illustrations."
+        },
         "byok": "not_applicable"
       },
       "operation_count": 1,
@@ -4016,7 +4074,7 @@
       ]
     }
   ],
-  "operation_count": 73,
+  "operation_count": 74,
   "configuration_mode": "Synthetic credential/access settings and an empty study directory; schemas only, no source calls.",
   "meaning": "Only source-permission-eligible operations are exposed. Offline schema discovery is not configured operator access or live source qualification; retained unexposed adapter tests use synthetic fixtures, not real data-use grants."
 }

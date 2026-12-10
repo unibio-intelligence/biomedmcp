@@ -7,8 +7,10 @@ cases use synthetic provider responses.
 import math
 import os
 import re
+from calendar import month_abbr, monthrange
 from collections import Counter
 from datetime import date
+from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import ValidationError
 
@@ -16,6 +18,8 @@ from ..contracts import FulltextWindow
 from ..errors import ResearchError, invalid_parameters
 from ..evidence import article_identifiers, deduplicate_articles
 from ..pagination import numeric_total, page_payload
+from ..public_release import active as public_release_active
+from ..public_release import project_citation
 from ..scientific_records import epmc_flag, literature_record, source_count, source_pmid
 from .http import ProviderHTTP, segment
 from .shapes import collection, invalid_shape
@@ -31,6 +35,7 @@ FILTERS = {
         "drug",
         "date_from",
         "date_to",
+        "date_basis",
         "author",
         "journal",
         "article_type",
@@ -65,7 +70,9 @@ def terms(query, filters):
     )
 
 
-def plan_sources(filters):
+def plan_sources(filters, query=None):
+    from ..public_release import GRANTS
+
     selected = filters.get("source") or "all"
     if selected not in {*SOURCES, "all"}:
         raise ResearchError("unsupported_source", "Article source must be all, " + ", ".join(SOURCES))
@@ -77,6 +84,22 @@ def plan_sources(filters):
     if filters.get("sort") == "relevance":
         active.discard("sort")
     candidates = list(SOURCES[:-1]) if selected == "all" else [selected]
+    if selected == "all" and public_release_active():
+        candidates = [source for source in candidates if "search" in GRANTS.get(source, ())]
+    if exact_article_query(query):
+        candidates = [source for source in candidates if source in {"pubmed", "europepmc"}]
+        if not candidates:
+            raise ResearchError(
+                "unsupported_source", "Exact article searches use PubMed or Europe PMC.",
+                correction="Set filters.source to pubmed for PubMed records, or europepmc for Europe PMC records.",
+            )
+    if filters.get("date_basis") in {"online", "print"} and not (filters.get("date_from") or filters.get("date_to")):
+        raise ResearchError(
+            "invalid_parameters", "An online or print publication date filter needs a date bound.",
+            details=[{"path": "$.filters.date_basis", "constraint": "requires_date_bound"}],
+        )
+    if filters.get("date_basis") == "provider":
+        active.discard("date_basis")
     eligible = [
         s
         for s in candidates
@@ -90,23 +113,176 @@ def plan_sources(filters):
         )
     if selected != "all" and eligible != candidates:
         raise ResearchError("unsupported_filter", "The selected source cannot honor these filters.")
-    if filters.get("ranking_mode") and filters.get("sort") not in (None, "relevance"):
+    provider_date = filters.get("sort") == "date" and filters.get("ranking_mode") == "provider" and len(eligible) == 1
+    if filters.get("ranking_mode") and filters.get("sort") not in (None, "relevance") and not provider_date:
         raise ResearchError("invalid_parameters", "Ranking mode requires sort=relevance.")
     return eligible
 
 
 def article_id(value):
-    value = value.strip().removeprefix("https://doi.org/")
-    qualified_pmid = re.fullmatch(r"PMID:([0-9]+)", value, re.IGNORECASE)
+    value = value.strip()
+    if "://" in value:
+        try:
+            url = urlsplit(value)
+        except ValueError:
+            url = None
+        if url is not None and url.scheme == "https":
+            path = unquote(url.path)
+            if url.netloc.casefold() in {"doi.org", "dx.doi.org"}:
+                value = "doi:" + path.removeprefix("/")
+            elif url.netloc.casefold() == "pubmed.ncbi.nlm.nih.gov" and re.fullmatch(r"/[1-9]\d*/?", path):
+                value = "pmid:" + path.strip("/")
+            elif url.netloc.casefold() in {"pmc.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov"}:
+                match = re.fullmatch(r"/(?:pmc/)?articles/(PMC[1-9]\d*)/?", path, re.IGNORECASE)
+                if match:
+                    value = match.group(1)
+    qualified_pmid = re.fullmatch(r"PMID:\s*([1-9][0-9]*)", value, re.IGNORECASE)
     if qualified_pmid:
         return "pmid", qualified_pmid.group(1)
-    if value.isdigit():
+    if re.fullmatch(r"[1-9][0-9]*", value):
         return "pmid", value
-    if re.fullmatch(r"PMC\d+", value, re.IGNORECASE):
-        return "pmcid", value.upper()
-    if re.fullmatch(r"10\.\d{4,9}/\S+", value, re.IGNORECASE):
-        return "doi", value.lower()
-    raise ResearchError("invalid_identifier", "Use a PMID, PMCID or DOI.")
+    pmcid = re.fullmatch(r"(?:PMCID:\s*)?(PMC[1-9]\d*)", value, re.IGNORECASE)
+    if pmcid:
+        return "pmcid", pmcid.group(1).upper()
+    doi = re.fullmatch(r'(?:DOI:\s*)?(10\.\d{4,9}/[^\s"\\\x00-\x1f\x7f]+)', value, re.IGNORECASE)
+    if doi:
+        return "doi", doi.group(1).lower()
+    raise ResearchError(
+        "invalid_identifier", "Use a PMID, PMCID or DOI.",
+        correction="Use PMID:28304224, PMC9736953, a bare DOI, or a DOI, PubMed or PMC citation URL.",
+        details=[{"path": "$.id", "constraint": "article_identifier"}],
+    )
+
+
+def exact_article_query(query):
+    if not query or query.strip().isdigit():
+        return None
+    try:
+        return article_id(query)
+    except ResearchError:
+        return None
+
+
+def identifier_expression(identity, source):
+    kind, value = identity
+    if source == "pubmed":
+        return f"{value}[PMID]" if kind == "pmid" else f'"{value}"[Article Identifier]'
+    if kind == "pmid":
+        return f'EXT_ID:"{value}" AND SRC:MED'
+    return f"PMCID:{value}" if kind == "pmcid" else f'DOI:"{value}"'
+
+
+def qualified_articles(rows, identity):
+    kind, value = identity
+    exact = [row for row in rows if str(row.get(kind, "")).casefold() == value.casefold()]
+    if rows and not exact:
+        raise ResearchError("invalid_source_response", "Provider results did not confirm the requested article identifier.")
+    return exact
+
+
+def publication_date(node, basis):
+    if node is None:
+        return None
+    raw = node.findtext("MedlineDate")
+    if raw:
+        return {"basis": basis, "value": raw, "precision": "provider_text"}
+    year, month, day = (node.findtext(field) for field in ("Year", "Month", "Day"))
+    season = node.findtext("Season")
+    if not year:
+        return None
+    if season:
+        return {"basis": basis, "value": f"{year} {season}", "precision": "provider_text"}
+    try:
+        m = int(month) if month and month.isdecimal() else (
+            list(month_abbr).index(month.title()[:3]) if month else 1
+        )
+        normalized = date(int(year), m, int(day) if day else 1).isoformat()
+    except ValueError:
+        return {"basis": basis, "value": " ".join(filter(None, (year, month, day))), "precision": "provider_text"}
+    return {
+        "basis": basis,
+        "value": normalized if day else normalized[:7] if month else normalized[:4],
+        "precision": "day" if day else "month" if month else "year",
+    }
+
+
+def pubmed_dates(entry, article, book):
+    nodes = [
+        (article.find("./Book/PubDate" if book else "./Journal/JournalIssue/PubDate"), "issue"),
+        *((node, "online") for node in article.findall("./ArticleDate[@DateType='Electronic']")),
+        *((node, "online") for node in entry.findall("./PubmedData/History/PubMedPubDate[@PubStatus='epublish']")),
+        *((node, "print") for node in entry.findall("./PubmedData/History/PubMedPubDate[@PubStatus='ppublish']")),
+    ]
+    if article.get("PubModel") in {"Print", "Print-Electronic", "Electronic-Print"}:
+        nodes.append((nodes[0][0], "print"))
+    records = []
+    for node, basis in nodes:
+        value = publication_date(node, basis)
+        if value and value not in records:
+            records.append(value)
+    return records
+
+
+def date_filter_basis(source, filters):
+    if not (filters.get("date_from") or filters.get("date_to")):
+        return None
+    return {
+        "pubmed": {"online": "pubmed_electronic_publication_date", "print": "pubmed_print_publication_date"}.get(
+            filters.get("date_basis"), "pubmed_publication_date_index"
+        ),
+        "europepmc": "europe_pmc_first_publication_date",
+    }.get(source)
+
+
+def date_interval(publication):
+    value = publication["value"]
+    precision = publication["precision"]
+    if precision == "year":
+        return value + "-01-01", value + "-12-31"
+    if precision == "month":
+        year, month = (int(part) for part in value.split("-"))
+        return value + "-01", f"{value}-{monthrange(year, month)[1]:02}"
+    return (value, value) if precision == "day" else None
+
+
+def date_sort_start(publication):
+    if interval := date_interval(publication):
+        return interval[0]
+    # Preserve the provider's wording and use only the year it actually gave.
+    if publication["precision"] == "provider_text":
+        year = re.match(r"([1-9][0-9]{3})(?![0-9])", publication["value"])
+        if year:
+            return year[1] + "-01-01"
+    return ""
+
+
+def explain_publication_dates(row, source, filters):
+    dates = row.get("publication_dates", [])
+    order = "earliest_publication" if source == "pubmed" else "first_publication"
+    known = [(date_interval(item), item) for item in dates if date_interval(item)]
+    if filters.get("sort") == "date":
+        if filters.get("_provider_date_order"):
+            row["publication_date_orders"] = [{"source": source, "rule": "provider_publication_date_order"}]
+        else:
+            earliest = min(dates, key=date_sort_start) if dates and all(map(date_sort_start, dates)) else None
+            row["publication_date_orders"] = [{"source": source, "rule": order, "earliest_reported_date": earliest}]
+    rule = date_filter_basis(source, filters)
+    if not rule:
+        return
+    lower = filters.get("date_from") or "1800-01-01"
+    upper = filters.get("date_to") or "3000-01-01"
+    basis = filters.get("date_basis")
+    print_dates = [interval for interval, item in known if item["basis"] == "print"]
+    matches = [
+        item for interval, item in known
+        if lower <= interval[0] <= interval[1] <= upper
+        and (basis not in {"online", "print"} or item["basis"] == basis)
+        and not (
+            source == "pubmed" and basis not in {"online", "print"} and item["basis"] == "online"
+            and print_dates and max(end for _, end in print_dates) < interval[0]
+        )
+    ]
+    row["publication_date_matches"] = [{"source": source, "rule": rule, "reported_dates_in_range": matches}]
 
 
 def normalize_epmc(row):
@@ -125,7 +301,7 @@ def normalize_epmc(row):
     ):
         invalid_shape()
     pmid = str(row.get("id", "")) if row.get("source") == "MED" else row.get("pmid")
-    return literature_record(
+    record = literature_record(
         {
             "pmid": pmid or None,
             "pmcid": row.get("pmcid"),
@@ -133,6 +309,11 @@ def normalize_epmc(row):
             "title": row.get("title"),
             "abstract": row.get("abstractText"),
             "date": row.get("firstPublicationDate") or row.get("pubYear"),
+            "publication_dates": [
+                {"value": row["firstPublicationDate"], "basis": "first_publication", "precision": "day"}
+            ] if isinstance(row.get("firstPublicationDate"), str) and re.fullmatch(
+                r"\d{4}-\d{2}-\d{2}", row["firstPublicationDate"]
+            ) else [],
             "authors": [x.get("fullName") for x in row.get("authorList", {}).get("author", [])]
             or ([row["authorString"]] if row.get("authorString") else []),
             "author_completeness": "complete" if row.get("authorList") else "source_limited",
@@ -142,11 +323,30 @@ def normalize_epmc(row):
             "is_retracted": epmc_flag(row.get("isRetracted")),
             "citation_count": source_count(row.get("citedByCount"), decimal_text=True),
             "sources": ["europepmc"],
-            "url": f"https://europepmc.org/article/{row.get('source', 'MED')}/{row.get('id', '')}",
+            "url": f"https://europepmc.org/article/{quote(row['source'], safe='')}/{quote(row['id'], safe='')}",
         },
         "europepmc",
         provider_identity=f"{row['source']}:{row['id']}",
     )
+    return project_citation(record) if public_release_active() else record
+
+
+def mined_citation(row, source):
+    pmid = source_pmid(row["pmid"]) if row.get("pmid") not in (None, 0, "0") else None
+    pmcid = row.get("pmcid") or None
+    if pmcid is not None and (not isinstance(pmcid, str) or not re.fullmatch(r"PMC[0-9]+", pmcid)):
+        invalid_shape()
+    if not pmid and not pmcid:
+        invalid_shape()
+    url = (
+        f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
+        if pmid else f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/"
+    )
+    record = literature_record({
+        "pmid": pmid, "pmcid": pmcid, "title": row.get("title") if source == "pubtator" else None,
+        "sources": [source], "url": url,
+    }, source)
+    return {**project_citation(record), "content_scope": "bibliographic"}
 
 
 def validate_epmc_filters(rows, filters):
@@ -178,8 +378,20 @@ def validate_epmc_filters(rows, filters):
                 raise ResearchError("invalid_source_response", "Europe PMC did not honor the requested publication-date range.") from None
 
 
-def rank_articles(rows, query, mode="hybrid", sort="relevance", limit=25, *, retain_overflow=False):
+def rank_articles(rows, query, mode="hybrid", sort="relevance", limit=25, *, retain_overflow=False,
+                  date_source=None):
     merged = deduplicate_articles(rows)
+    if sort == "date" and date_source:
+        # The indexed sort key can differ from individual published date fields.
+        # ESearch/cursor position is authoritative across acquired windows.
+        ranked = sorted(merged, key=lambda row: (
+            row.get("_provider_ranks", {}).get(date_source, math.inf),
+            sorted(article_identifiers(row)) or [row.get("title") or ""],
+        ))
+        for row in ranked:
+            row["ranking"] = {"method": "provider", "provider_order_position": row.get("_provider_ranks", {}).get(date_source)}
+            row["publication_date_orders"] = [{"source": date_source, "rule": "provider_publication_date_order"}]
+        return ranked if retain_overflow else ranked[:limit]
     tokens = set(re.findall(r"\w+", query.casefold()))
     for row in merged:
         words = set(
@@ -207,7 +419,11 @@ def rank_articles(rows, query, mode="hybrid", sort="relevance", limit=25, *, ret
     def key(row):
         stable = sorted(article_identifiers(row)) or [row.get("title") or ""]
         if sort == "date":
-            return (str(row.get("date") or ""), stable[0])
+            dates = [
+                date_sort_start(order["earliest_reported_date"]) for order in row.get("publication_date_orders", [])
+                if order.get("earliest_reported_date")
+            ]
+            return (min(dates) if dates else "", stable[0])
         if sort == "citations":
             return (int(row.get("citation_count") or 0), stable[0])
         return (row["ranking"]["score"], stable[0])
@@ -247,7 +463,8 @@ class Literature:
         def output(rows, **metadata):
             return page_payload(rows, **metadata) if include_page else rows
 
-        text = terms(query, filters)
+        identity = exact_article_query(query)
+        text = terms(f"({identifier_expression(identity, source)})" if identity else query, filters)
         if source == "pubmed":
             clauses = [f"({text})"]
             for field, tag in [("author", "Author"), ("journal", "Journal")]:
@@ -262,7 +479,13 @@ class Literature:
                 "retstart": offset,
                 "sort": "pub date" if filters.get("sort") == "date" else "relevance",
             }
-            if filters.get("date_from") or filters.get("date_to"):
+            date_basis = filters.get("date_basis")
+            if date_basis in {"online", "print"}:
+                tag = {"online": "EPDAT", "print": "PPDAT"}[date_basis]
+                lower = (filters.get("date_from") or "1800-01-01").replace("-", "/")
+                upper = (filters.get("date_to") or "3000-01-01").replace("-", "/")
+                params["term"] += f' AND ("{lower}"[{tag}] : "{upper}"[{tag}])'
+            elif filters.get("date_from") or filters.get("date_to"):
                 params.update(
                     datetype="pdat",
                     mindate=filters.get("date_from") or "1800",
@@ -283,9 +506,20 @@ class Literature:
             root = await self.eutils(
                 "efetch", {"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}, xml=True
             )
+            rows = self.parse_pubmed(root)
+            if filters.get("sort") == "date":
+                position = {pmid: index for index, pmid in enumerate(ids)}
+                if any(row["pmid"] not in position for row in rows):
+                    invalid_shape()
+                rows.sort(key=lambda row: position[row["pmid"]])
+            if identity:
+                rows = qualified_articles(rows, identity)
+            for row in rows:
+                explain_publication_dates(row, source, filters)
             return output(
-                self.parse_pubmed(root),
+                rows,
                 raw_count=len(ids),
+                filtered_count=max(0, len(ids) - len(rows)) if identity else 0,
                 total=total,
                 exhausted=exhausted,
                 next_offset=None if exhausted else offset + len(ids),
@@ -322,14 +556,19 @@ class Literature:
             raw_rows = collection(value, ("resultList", "result"))
             validate_epmc_filters(raw_rows, filters)
             rows = [normalize_epmc(r) for r in raw_rows]
+            if identity:
+                rows = qualified_articles(rows, identity)
+            for row in rows:
+                explain_publication_dates(row, source, filters)
             token = value.get("nextCursorMark")
             total = numeric_total(value.get("hitCount"))
             exhausted = not token or token == (continuation or "*") or not rows
-            if total is not None and offset + len(rows) >= total:
+            if total is not None and offset + len(raw_rows) >= total:
                 exhausted = True
             return output(
                 rows,
-                raw_count=len(rows),
+                raw_count=len(raw_rows),
+                filtered_count=len(raw_rows) - len(rows),
                 total=total,
                 exhausted=exhausted,
                 continuation=None if exhausted else token,
@@ -347,7 +586,7 @@ class Literature:
                 value = await self.http.get(f"{PUBTATOR}/search/", params=params)
                 rows.extend(collection(value, ("results",)))
             normalized = [
-                literature_record(
+                mined_citation(r, source) if public_release_active() else literature_record(
                     {
                         "pmid": source_pmid(r.get("pmid")),
                         "title": r.get("title"),
@@ -375,7 +614,7 @@ class Literature:
         )
         rows = collection(value, ()) if isinstance(value, list) else collection(value, ("results",))
         normalized = [
-            literature_record(
+            mined_citation(r, source) if public_release_active() else literature_record(
                 {
                     "pmid": source_pmid(r.get("pmid")),
                     "title": r.get("title"),
@@ -473,6 +712,7 @@ class Literature:
                             article.findtext("./Journal/JournalIssue/PubDate/Year")
                             or article.findtext("./Journal/JournalIssue/PubDate/MedlineDate")
                         ),
+                        "publication_dates": pubmed_dates(entry, article, book),
                         "journal": article.findtext("./Journal/Title"),
                         **(
                             {
@@ -497,45 +737,77 @@ class Literature:
                     "pubmed",
                 )
             )
-        return rows
+        return [project_citation(row) for row in rows] if public_release_active() else rows
 
     async def get(self, identifier, source=None):
         kind, value = article_id(identifier)
+        identity = kind, value
         source = source or (
-            "pubmed" if kind == "pmid" else "europepmc"
+            "pubmed" if kind in {"pmid", "doi"} else "europepmc"
         )
+        if source == "pmc":
+            if kind != "pmcid":
+                raise ResearchError("invalid_identifier", "Use the article's PMC accession for PMC citation metadata.")
+            uid = value[3:]
+            data = await self.eutils("esummary", {"db": "pmc", "id": uid, "retmode": "json"})
+            ids = collection(data, ("result", "uids"), element=str)
+            row = data["result"].get(uid)
+            if not ids:
+                return {}
+            if ids != [uid] or not isinstance(row, dict) or row.get("uid") != uid or row.get("error"):
+                invalid_shape()
+            identifiers = collection(row, ("articleids",))
+            found = {}
+            for entry in identifiers:
+                key, item = entry.get("idtype"), entry.get("value")
+                if key in {"pmcid", "pmid", "doi"}:
+                    if not isinstance(item, str) or not item or key in found:
+                        invalid_shape()
+                    found[key] = item
+            if found.get("pmcid") != value:
+                raise ResearchError("identity_mismatch", "PMC did not confirm the requested article accession.")
+            if any(
+                row.get(field) is not None and not isinstance(row[field], str)
+                for field in ("title", "fulljournalname", "source", "pubdate")
+            ):
+                invalid_shape()
+            return {
+                **found, "title": row.get("title"), "journal": row.get("fulljournalname") or row.get("source"),
+                "publication_date_as_reported": row.get("pubdate"), "sources": ["pmc"],
+                "url": f"https://pmc.ncbi.nlm.nih.gov/articles/{value}/",
+            }
         if source == "pubmed":
             if kind != "pmid":
                 result = await self.eutils(
                     "esearch",
                     {
                         "db": "pubmed",
-                        "term": f'"{value}"[Article Identifier]',
+                        "term": identifier_expression(identity, source),
                         "retmode": "json",
                         "retmax": 2,
                     },
                 )
                 ids = collection(result, ("esearchresult", "idlist"), element=str)
-                if len(ids) != 1:
-                    raise ResearchError(
-                        "ambiguous_identifier", "Identifier did not resolve to one PubMed record."
-                    )
-                value = ids[0]
+                if not ids:
+                    return {}
+                value = ",".join(ids)
             rows = self.parse_pubmed(
                 await self.eutils("efetch", {"db": "pubmed", "id": value, "retmode": "xml"}, xml=True)
             )
+            rows = qualified_articles(rows, identity)
+            if len(rows) > 1:
+                raise ResearchError("ambiguous_identifier", "Identifier resolved to multiple PubMed records.")
             return rows[0] if rows else {}
         if source != "europepmc":
-            raise ResearchError("unsupported_source", "Article records support pubmed or europepmc.")
-        tag = {"pmid": "EXT_ID", "pmcid": "PMCID", "doi": "DOI"}[kind]
+            raise ResearchError("unsupported_source", "Article records support pubmed, europepmc or pmc.")
         data = await self.http.get(
             f"{EPMC}/search",
-            params={"query": f"{tag}:{value}" if kind == "pmcid" else f'{tag}:"{value}"', "format": "json", "resultType": "core", "pageSize": 2},
+            params={"query": identifier_expression(identity, source), "format": "json", "resultType": "core", "pageSize": 2},
         )
-        rows = collection(data, ("resultList", "result"))
+        rows = qualified_articles([normalize_epmc(row) for row in collection(data, ("resultList", "result"))], identity)
         if len(rows) > 1:
             raise ResearchError("ambiguous_identifier", "Identifier resolved to multiple article records.")
-        return normalize_epmc(rows[0]) if rows else {}
+        return rows[0] if rows else {}
 
     async def fulltext(self, identifier, view="text", start=1, end=100, limit=25, offset=0, *, source="europepmc"):
         if source not in {"europepmc", "pmc"}:

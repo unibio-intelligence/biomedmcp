@@ -122,15 +122,16 @@ def _output_schema(name: str, advertised: bool = False) -> dict:
     model = {"run_batch": BatchResult, "get_capabilities": CapabilityResult, "get_quota": QuotaResult}.get(
         name, ResearchResult
     )
+    if name == "read_evidence":
+        from .recovery import EvidenceResponse
+
+        model = EvidenceResponse
     value = _compact(TypeAdapter(model | ErrorResult).json_schema())
     value["type"] = "object"
     for definition in value.get("$defs", {}).values():
-        if "schema_version" in definition.get("properties", {}):
-            definition.setdefault("required", []).append("schema_version")
-        if "content_policy" in definition.get("properties", {}):
-            definition.setdefault("required", []).append("content_policy")
-        if "outcome" in definition.get("properties", {}) and "outcome" not in definition.get("required", []):
-            definition.setdefault("required", []).append("outcome")
+        for field in ("schema_version", "content_policy", "outcome"):
+            if field in definition.get("properties", {}) and field not in definition.get("required", []):
+                definition.setdefault("required", []).append(field)
     if "Section" in value.get("$defs", {}):
         value["$defs"]["Section"]["properties"]["error"] = {
             "anyOf": [{"$ref": "#/$defs/ErrorInfo"}, {"type": "null"}]

@@ -6,14 +6,22 @@ from decimal import Decimal
 from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from ..errors import ResearchError
 from ..pagination import page_payload
 from .shapes import invalid_shape
 
 BASE = "https://www.ebi.ac.uk/gwas/rest/api/v2/associations"
+STUDIES = "https://www.ebi.ac.uk/gwas/rest/api/v2/studies"
+STUDY_ID = re.compile(r"GCST[0-9]+", re.IGNORECASE)
+TRAIT_ID = re.compile(r"([A-Z][A-Z0-9]{0,31})[:_]([A-Z]*[0-9][A-Z0-9]*)", re.IGNORECASE)
 Text = Annotated[str, Field(min_length=1, max_length=4096)]
+
+
+def trait_id(value):
+    match = TRAIT_ID.fullmatch(value.strip())
+    return "_".join(match.groups()).upper() if match else None
 
 
 class SourceModel(BaseModel):
@@ -32,6 +40,34 @@ class SourceModel(BaseModel):
 class Trait(SourceModel):
     efo_id: Text
     efo_trait: Text
+
+
+class Study(SourceModel):
+    accession_id: str = Field(pattern=r"^GCST[0-9]+$")
+    disease_trait: Text | None = None
+    initial_sample_size: Text | None = None
+    replication_sample_size: Text | None = None
+    pubmed_id: str | None = Field(default=None, pattern=r"^[0-9]+$")
+
+    @field_validator("pubmed_id", mode="before")
+    @classmethod
+    def publication_id(cls, value):
+        return str(value) if type(value) is int and value > 0 else value
+
+
+def study(raw, accession):
+    try:
+        value = Study.model_validate(object_(raw))
+    except ValidationError:
+        invalid_shape()
+    if value.accession_id != accession:
+        invalid_shape()
+    return {
+        **value.model_dump(include=set(Study.model_fields), exclude_unset=True),
+        "id": accession,
+        "record_type": "gwas_study",
+        "url": f"https://www.ebi.ac.uk/gwas/studies/{accession}",
+    }
 
 
 class Allele(SourceModel):
@@ -208,12 +244,21 @@ def query(focus, filters, limit, offset):
         if not re.fullmatch(r"rs[1-9]\d*", focus):
             raise ResearchError("invalid_identifier", "Use a canonical positive dbSNP rsID.")
         params["rs_id"] = focus
-    if filters.get("trait"):
-        params["efo_trait"] = filters["trait"]
+    trait = filters.get("trait")
+    if not (trait or filters.get("gene") or "rs_id" in params):
+        trait = focus
+    if trait:
+        trait = trait.strip()
+        if qualified := trait_id(trait):
+            params["efo_id"] = qualified
+        else:
+            params["efo_trait"] = trait
         params["show_child_trait"] = "false"
-    if filters.get("gene") or not (params.get("rs_id") or params.get("efo_trait")):
-        params["mapped_gene"] = filters.get("gene") or focus
+    if filters.get("gene"):
+        params["mapped_gene"] = filters["gene"]
         params["extended_geneset"] = "false"
+    if not any(name in params for name in ("rs_id", "efo_id", "efo_trait", "mapped_gene")):
+        raise ResearchError("invalid_parameters", "Use an explicit gene or trait filter, or a dbSNP rsID.")
     return params
 
 
@@ -309,4 +354,10 @@ def window(data, params, threshold=None):
         payload["warnings"] = [
             "Unknown or conflicting p-values are retained; they are not classified as failing the significance threshold."
         ]
+    if params.get("efo_trait") and total == 0:
+        payload.setdefault("warnings", []).append(
+            "The GWAS Catalog matches trait names exactly, so no match for this name does not establish that the "
+            'trait has no associations. Use the Catalog trait name, such as "body mass index", or an ontology ID, '
+            "such as EFO:0004340."
+        )
     return payload

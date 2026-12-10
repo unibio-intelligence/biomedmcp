@@ -26,6 +26,7 @@ class ProviderHTTP:
         text=False,
         binary=False,
         response_meta=False,
+        redirect_to=None,
     ):
         try:
             # Local single-user BYOK only. These copies stay at the wire boundary,
@@ -60,6 +61,10 @@ class ProviderHTTP:
             ) else {}
             async with httpx.AsyncClient(**client_options) as client:
                 response = await client.request(method, url, params=params, json=body, headers=headers)
+                if redirect_to and method == "GET" and response.is_redirect:
+                    if response.headers.get("Location") != redirect_to:
+                        raise ResearchError("source_contract_changed", "The source redirected to an unreviewed download.")
+                    response = await client.get(redirect_to)
                 response.raise_for_status()
                 if response_meta and response.status_code == 204:
                     if response.content:

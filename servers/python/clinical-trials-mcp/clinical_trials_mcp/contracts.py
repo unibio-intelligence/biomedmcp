@@ -11,6 +11,7 @@ from biomedmcp.errors import ResearchError
 
 CONTRACT = json.loads(files("clinical_trials_mcp").joinpath("contracts.json").read_text())
 PHASES = frozenset(CONTRACT["components"]["schemas"]["Phase"]["enum"])
+PHASE_COMBINATIONS = {"PHASE1_PHASE2": ("PHASE1", "PHASE2"), "PHASE2_PHASE3": ("PHASE2", "PHASE3")}
 STATUSES = frozenset(CONTRACT["components"]["schemas"]["Status"]["enum"])
 
 VALIDATORS = {
@@ -100,9 +101,20 @@ def scientific_values(value):
 def validate_response(name, payload, *, params=None, requested_id=None):
     if next(VALIDATORS[name].iter_errors(payload), None) is not None:
         invalid()
-    scientific_values(payload)
     rows = payload["studies"] if name == "search" else [payload]
     params = params or {}
+    from biomedmcp.public_release import TRIAL_FIELDS, active
+
+    if active() and params.get("fields") == ",".join(TRIAL_FIELDS):
+        # The country-only projection returns an empty object for sites with
+        # no published country. Those slots carry no location evidence.
+        for row in rows:
+            protocol = row.get("protocolSection") or {}
+            contacts = protocol.get("contactsLocationsModule") or {}
+            locations = contacts.get("locations")
+            if isinstance(locations, list):
+                contacts["locations"] = [location for location in locations if location != {}]
+    scientific_values(payload)
     ids = []
     for row in rows:
         protocol = row.get("protocolSection")
@@ -122,8 +134,8 @@ def validate_response(name, payload, *, params=None, requested_id=None):
                 allowed = re.split(r"[,|]", statuses) if isinstance(statuses, str) else statuses
                 if protocol.get("statusModule", {}).get("overallStatus") not in allowed:
                     invalid()
-            phase = re.fullmatch(r"AREA\[Phase\](\w+)", params.get("filter.advanced", ""))
-            if phase and phase[1] not in protocol.get("designModule", {}).get("phases", []):
+            phases = re.findall(r"AREA\[Phase\](\w+)", params.get("filter.advanced", ""))
+            if phases and not set(phases) <= set(protocol.get("designModule", {}).get("phases", [])):
                 invalid()
         ids.append(canonical)
     if len(set(ids)) != len(ids):

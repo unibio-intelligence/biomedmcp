@@ -157,6 +157,7 @@ async def test_public_mcp_surface_and_account_context(monkeypatch):
             "get_capabilities",
             "query_source",
             "get_quota",
+            "read_evidence",
         }
         assert all(t.annotations.read_only_hint for t in tools)
         assert (await client.call_tool("get_capabilities", {})).data["product"] == "biomedmcp"

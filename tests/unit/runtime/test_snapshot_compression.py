@@ -205,7 +205,7 @@ async def test_expiry_during_decoding_is_enforced(monkeypatch):
     monkeypatch.setattr(recovery, "unpack", expired)
     with pytest.raises(ResearchError) as caught:
         await store.read(metadata["uri"], scope="scope")
-    assert caught.value.code == "evidence_unavailable"
+    assert caught.value.code == "evidence_expired"
 
 
 async def test_closed_codec_pool_is_a_recovery_failure_without_destroying_scientific_evidence(monkeypatch):

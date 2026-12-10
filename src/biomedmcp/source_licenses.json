@@ -32,16 +32,17 @@
     },
     {
       "source": "cancerhotspots",
-      "review_status": "unresolved",
+      "reviewed_on": "2026-12-09",
+      "review_status": "permissive",
       "release_status": "eligible",
-      "license": "not_established",
+      "license": "ODbL-1.0",
       "evidence": [
-        "https://www.cancerhotspots.org/"
+        "https://www.cancerhotspots.org/#/about",
+        "https://opendatacommons.org/licenses/odbl/1-0/"
       ],
-      "scope": "Current implemented API and returned data",
-      "reason": "Enabled under the owner default policy for free research hosting; exact content permissions remain unresolved. Preserve contributor terms and attribution; this is not a blanket permissive license.",
-      "byok": "not_applicable",
-      "activation_basis": "owner_default_allow"
+      "scope": "Published single-residue Cancer Hotspots database facts with release, transcript and cohort attribution",
+      "reason": "The publisher licenses its listed data under ODbL 1.0. Preserve attribution and access to the original database. The public research profile shares scoped tumor counts and does not redistribute cohort files.",
+      "byok": "not_applicable"
     },
     {
       "source": "cbioportal",
@@ -565,6 +566,13 @@
       ],
       "scope": "Current implemented API and returned data",
       "reason": "Enabled for the declared free research service only. Public API terms prohibit reuse fees and use with a revenue-generating product/service; paid platform use is outside this activation.",
+      "public_profile": {
+        "review_status": "permissive",
+        "license": "CC0-1.0",
+        "scope": "Exact membership in a dated public ORCID iD snapshot",
+        "evidence": ["https://info.orcid.org/public-data-file-use-policy/", "https://doi.org/10.5281/zenodo.24499341"],
+        "reason": "The profile uses a public data file derived index with iDs and original profile URLs. It does not query the live Public API."
+      },
       "byok": "not_applicable",
       "activation_basis": "owner_default_allow"
     },
@@ -643,8 +651,14 @@
         "https://reactome.org/license",
         "https://www.reactome.org/about/news/97-updated-license-agreement"
       ],
-      "scope": "Current implemented API and returned data",
-      "reason": "Source data/output license permits commercial reuse with attribution; preserve source, changes and applicable third-party notices.",
+      "scope": "CC0 pathway database data and separately licensed pathway illustrations",
+      "reason": "Reactome database records are CC0. Pathway illustrations use CC-BY-4.0 and require attribution.",
+      "public_profile": {
+        "license": "CC0-1.0",
+        "scope": "Pathway database records and membership only",
+        "evidence": ["https://reactome.org/license"],
+        "reason": "This profile includes database records and excludes illustrations."
+      },
       "byok": "not_applicable"
     },
     {
