@@ -80,7 +80,7 @@ async def test_documented_local_http_discovery_diagnosis_and_resource_routes(mon
                 await asyncio.sleep(0.01)
         url = f"http://127.0.0.1:{sock.getsockname()[1]}/mcp"
         tools = await cli.execute("tools", {}, url=url)
-        assert len(tools) == 13
+        assert len(tools) == 14
         value = await cli.execute("diagnose", {"source": "gtex"}, url=url)
         assert value["diagnosis"][0]["health"] == "not_probed"
         resource = await cli.execute("read-resource", {"uri": "biomedmcp://guide"}, url=url)
@@ -101,6 +101,6 @@ async def test_documented_stdio_launch_discovers_the_compact_interface():
         }
     }
     async with Client(config) as client:
-        assert len(await client.list_tools()) == 13
+        assert len(await client.list_tools()) == 14
         result = await client.call_tool("get_capabilities", {"source": "gtex", "diagnose": True})
         assert result.data["diagnosis"][0]["health"] == "not_probed"

@@ -322,6 +322,8 @@ async def test_operator_sink_failure_preserves_result_and_balanced_request_metri
 @pytest.mark.parametrize(
     "code",
     [
+        "evidence_evicted",
+        "evidence_expired",
         "evidence_invalid_data",
         "evidence_resource_budget",
         "evidence_timeout",

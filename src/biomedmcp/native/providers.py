@@ -7,10 +7,13 @@ from tool arguments. A missing annotation is not synthesized from a name match.
 import asyncio
 import os
 import re
+from datetime import datetime
 
 from ..errors import ResearchError
 from ..pagination import numeric_total, page_payload
-from ..trial_records import trial_record
+from ..public_release import active as public_release_active
+from ..public_release import gated, project_fda_facts, project_trial, selected_fields
+from ..trial_records import has_trial_country, trial_record
 from . import complexportal, gwas, interpro, monarch, ols
 from .http import ProviderHTTP, segment
 from .identity import gene_matches, qualify_gene
@@ -18,6 +21,10 @@ from .literature import PUBTATOR, Literature, article_id
 from .shapes import collection, invalid_shape
 from .string import ADDED_NODES, network
 from .variants import Variants
+
+CHEMBL_ID = re.compile(r"CHEMBL[1-9]\d*", re.IGNORECASE)
+GTR_ID = re.compile(r"GTR([0-9]{9})", re.IGNORECASE)
+DRUG_INGREDIENT_SECTIONS = frozenset({"label", "regulatory", "safety", "shortage", "approvals"})
 
 
 def identifier(value, pattern, message):
@@ -46,7 +53,78 @@ class NativeProviders:
         self.regulatory = Regulatory(self.http)
 
     async def adapter(self, source, operation, **params):
-        return await self.adapters.call(source, operation, params)
+        public = public_release_active()
+        if source == "mygene" and public and operation == "query_genes" and (fields := params.get("fields")):
+            params["fields"] = ",".join(field for field in fields.split(",") if field not in {"go", "uniprot"})
+        if source == "gtex" and public and (
+            params.get("query_type") != "gene_median" or params.get("dataset_id") not in {"gtex_v8", "gtex_v10"}
+        ):
+            raise gated()
+        if source == "uniprot" and public and operation == "query_proteins":
+            params.update(fields=["accession", "id", "protein_name", "gene_names", "organism_name",
+                                  "organism_id", "length", "reviewed"], include_features=False)
+            if params.get("query_type") == "advanced":
+                params["query"] = f"({params['query']}) AND organism_id:9606"
+            value = await self.adapters.call(source, operation, params)
+            rows = value.get("results", [value])
+            if any(row.get("organism", {}).get("taxonId") != 9606 for row in rows):
+                raise gated()
+            return value
+        if source != "clinical-trials" or not public:
+            return await self.adapters.call(source, operation, params)
+        processed_at = await self.trial_data_timestamp()
+        value = await self.adapters.call(source, operation, params)
+        if await self.trial_data_timestamp() != processed_at:
+            raise ResearchError("source_version_changed", "The trial registry changed during acquisition. Retry the same query.", retryable=True)
+        if operation == "search_studies":
+            return {**{key: value[key] for key in ("nextPageToken", "totalCount") if key in value},
+                    "studies": [project_trial(row, processed_at) for row in collection(value, ("studies",))],
+                    "source_release": processed_at}
+        return project_trial(value, processed_at)
+
+    async def trial_data_timestamp(self):
+        version = await self.http.get("https://clinicaltrials.gov/api/v2/version")
+        processed_at = version.get("dataTimestamp") if isinstance(version, dict) else None
+        try:
+            if not isinstance(processed_at, str) or "T" not in processed_at:
+                invalid_shape()
+            datetime.fromisoformat(processed_at)
+        except ValueError:
+            invalid_shape()
+        return processed_at
+
+    async def drug_ingredient(self, value):
+        async def molecule(accession):
+            result = await self.adapter(
+                "chembl", "get_compound_details", chembl_id=accession,
+                include_structure=False, include_properties=False,
+            )
+            if not isinstance(result, dict) or result.get("molecule_chembl_id") != accession:
+                raise ResearchError("invalid_source_response", "ChEMBL did not confirm the requested molecule.")
+            return result
+
+        accession = value.upper()
+        record = await molecule(accession)
+        hierarchy = record.get("molecule_hierarchy") or {}
+        if not isinstance(hierarchy, dict):
+            invalid_shape()
+        parent = hierarchy.get("parent_chembl_id") or accession
+        if not isinstance(parent, str) or not CHEMBL_ID.fullmatch(parent):
+            invalid_shape()
+        ingredient = record if parent == accession else await molecule(parent)
+        name = ingredient.get("pref_name")
+        if not isinstance(name, str) or not name.strip() or not re.fullmatch(r"[\w\s,()'./+\-]{1,120}", name):
+            raise ResearchError(
+                "unresolved_identity", "ChEMBL did not supply a usable preferred ingredient name.",
+                correction="Use a verified active ingredient name for the requested sections.",
+            )
+        return {
+            "input_chembl_id": accession,
+            "ingredient_chembl_id": parent,
+            "ingredient_name": name.strip(),
+            "match_scope": "preferred_name" if parent == accession else "parent_active_moiety",
+            "url": f"https://www.ebi.ac.uk/chembl/explore/compound/{accession}",
+        }
 
     async def gene(self, value, species=9606):
         query = await self.adapter(
@@ -169,6 +247,9 @@ class NativeProviders:
                 args["condition"] = " OR ".join(filters["disease"])
             if filters.get("drug"):
                 args["intervention"] = " OR ".join(filters["drug"])
+            country = filters.get("country")
+            if country:
+                args["location"] = country
             for key in ["phase", "status"]:
                 if filters.get(key):
                     args[key] = filters[key]
@@ -179,15 +260,25 @@ class NativeProviders:
                     "unsupported_cursor", "ClinicalTrials.gov requires its returned page token."
                 )
             value = await self.adapter("clinical-trials", "search_studies", **args)
-            rows = [trial_record(row, "clinical-trials") for row in collection(value, ("studies",))]
+            studies = collection(value, ("studies",))
+            rows = [
+                trial_record(row, "clinical-trials") for row in studies
+                if not country or has_trial_country(row, country)
+            ]
             token = value.get("nextPageToken")
-            return page_payload(
+            payload = page_payload(
                 rows,
-                raw_count=len(rows),
+                raw_count=len(studies),
+                filtered_count=len(studies) - len(rows),
+                filtering={"no_matching_country_in_listed_locations": len(studies) - len(rows)} if country else {},
                 exhausted=token is None,
                 continuation=token,
                 total=numeric_total(value.get("totalCount")),
             )
+            payload["url"] = "https://clinicaltrials.gov/search"
+            if public_release_active():
+                payload["source_release"] = value["source_release"]
+            return payload
         if entity == "pathway":
             result = await self.adapter(
                 "reactome", "search_pathways", query=query, limit=limit, offset=offset
@@ -229,6 +320,8 @@ class NativeProviders:
         if entity == "pgx":
             return await self.pgx(query, "interactions", filters, limit, offset, discovery=True)
         if entity == "gwas":
+            if source == "ols":
+                return await ols.gwas_traits(self.http, query, limit, offset)
             return await self.gwas(query, filters, limit, offset, include_page=True)
         if entity == "author":
             if source == "openalex":
@@ -251,6 +344,8 @@ class NativeProviders:
                     offset,
                     manufacturer=filters.get("manufacturer"),
                 )
+            if public_release_active():
+                return await self.public_gtr(query, limit=limit, offset=offset)
             return await self.ncbi_summary("gtr", query, limit, offset)
         if entity == "adverse_event":
             return await self.fda("drug/event", f'patient.drug.medicinalproduct:"{query}"', limit, offset)
@@ -274,15 +369,67 @@ class NativeProviders:
             invalid_shape()
         return rows
 
+    async def public_gtr(self, query, *, exact=False, limit=10, offset=0):
+        if exact:
+            match = GTR_ID.fullmatch(query)
+            if not match or not int(match[1]):
+                raise ResearchError("invalid_identifier", "Use a nine-digit GTR accession without a version suffix.")
+            ids = [str(int(match[1]))]
+            total = 1
+        else:
+            found = await self.literature.eutils("esearch", {
+                "db": "gtr", "term": query, "retmode": "json", "retmax": limit, "retstart": offset,
+            })
+            ids = collection(found, ("esearchresult", "idlist"), element=str)
+            total = numeric_total(found["esearchresult"].get("count"))
+            if total is None or len(ids) != min(limit, max(0, total - offset)):
+                invalid_shape()
+        if len(set(ids)) != len(ids) or any(not re.fullmatch(r"[1-9][0-9]{0,8}", uid) for uid in ids):
+            invalid_shape()
+        records = []
+        if ids:
+            data = await self.literature.eutils(
+                "esummary", {"db": "gtr", "id": ",".join(ids), "retmode": "json"}
+            )
+            returned = collection(data, ("result", "uids"), element=str)
+            if len(returned) != len(ids) or set(returned) != set(ids):
+                invalid_shape()
+            for uid in ids:
+                row = data["result"].get(uid)
+                accession = f"GTR{int(uid):09d}"
+                if (
+                    not isinstance(row, dict) or row.get("uid") != uid or row.get("accession") != accession
+                    or not isinstance(row.get("testname"), str) or not row["testname"].strip()
+                    or not isinstance(row.get("testtype"), str) or row.get("error")
+                ):
+                    invalid_shape()
+                records.append({
+                    "id": accession, "name": row["testname"], "test_type": row["testtype"],
+                    "url": f"https://www.ncbi.nlm.nih.gov/gtr/tests/{accession}/",
+                })
+        end = offset + len(ids)
+        return {
+            **page_payload(
+                records, raw_count=len(ids), total=total, exhausted=end >= total,
+                next_offset=end if end < total else None, exhaustion_basis="total",
+            ),
+            "source": "gtr",
+            "url": records[0]["url"] if exact else "https://www.ncbi.nlm.nih.gov/gtr/",
+        }
+
     async def fda(self, path, query, limit=10, offset=0, manufacturer=None):
         if manufacturer:
             query += f' AND applicant:"{manufacturer.replace(chr(34), "")}"'
         from openfda_mcp.server import fda_api_request
 
         value = await fda_api_request(path, search=query, limit=limit, skip=offset)
-        return collection(value, ("results",))
+        rows = collection(value, ("results",))
+        return project_fda_facts(path, rows) if public_release_active() else rows
 
     async def pgx(self, focus, section, filters=None, limit=10, offset=0, *, discovery=False):
+        public = public_release_active()
+        if public and section != "guidelines":
+            raise gated("cpic")
         filters = filters or {}
         gene = filters.get("gene")
         drugs = filters.get("drug", [])
@@ -336,7 +483,28 @@ class NativeProviders:
             params["drugname"] = "ilike.*" + drugs[0].replace("*", "").replace("%", "") + "*"
         if filters.get("cpic_level"):
             params["cpiclevel"] = "eq." + filters["cpic_level"]
-        return collection(await self.http.get("https://api.cpicpgx.org/v1/" + table, params=params), ())
+        if public:
+            params["select"] = "guideline_name,guideline_url,genes"
+            params["order"] = "guideline_url.asc"
+        rows = collection(await self.http.get("https://api.cpicpgx.org/v1/" + table, params=params), ())
+        if not public:
+            return rows
+        records = []
+        for row in rows:
+            name, url, entries = row.get("guideline_name"), row.get("guideline_url"), row.get("genes")
+            if (
+                not isinstance(name, str) or not name.strip()
+                or not isinstance(url, str) or not re.fullmatch(r"https://www\.clinpgx\.org/guideline/PA[0-9]+", url)
+                or not isinstance(entries, list) or any(
+                    not isinstance(entry, dict) or not isinstance(entry.get("symbol"), str) for entry in entries
+                )
+            ):
+                invalid_shape()
+            symbols = sorted({entry["symbol"] for entry in entries})
+            if gene and gene.upper() not in {symbol.upper() for symbol in symbols}:
+                invalid_shape()
+            records.append({"name": name, "url": url, "genes": symbols})
+        return {"records": records, "source": "cpic", "url": "https://www.clinpgx.org/page/cpicGuidelines"}
 
     async def gwas(self, focus, filters=None, limit=10, offset=0, *, include_page=False):
         filters = filters or {}
@@ -456,11 +624,19 @@ class NativeProviders:
             )
         if entity == "pathway":
             identifier(value, r"R-[A-Z]{3}-\d+", "Use a Reactome stable pathway ID.")
-            return await self.adapter("reactome", "get_pathway_info", pathway_id=value, detail_level="basic")
+            if public_release_active() and not value.startswith("R-HSA-"):
+                raise gated()
+            result = await self.adapter("reactome", "get_pathway_info", pathway_id=value, detail_level="basic")
+            if isinstance(result, dict) and (result.get("basic") or {}).get("stId") == value:
+                result["url"] = f"https://reactome.org/content/detail/{value}"
+            return result
         if entity == "pgx":
             return await self.pgx(value, "interactions")
         if entity == "gwas":
-            identity = identifier(value, r"[1-9]\d*", "Use a positive GWAS association ID.")
+            if gwas.STUDY_ID.fullmatch(value):
+                accession = value.upper()
+                return gwas.study(await self.http.get(gwas.STUDIES + "/" + segment(accession)), accession)
+            identity = identifier(value, r"[1-9]\d*", "Use a GWAS study accession (GCST…) or a positive association ID.")
             data = await self.http.get(gwas.BASE + "/" + segment(identity))
             result = gwas.record(data, requested_id=identity)
             if result["p_value_status"] == "conflicting_representations":
@@ -472,6 +648,8 @@ class NativeProviders:
         if entity == "phenotype":
             return await ols.record(self.http, identifier(value, r"HP:\d{7}", "Use an HPO term identifier."))
         if entity == "diagnostic":
+            if public_release_active():
+                return await self.public_gtr(value, exact=True)
             return await self.ncbi_summary(
                 "gtr", identifier(value, r"(?:GTR)?\d+(?:\.\d+)?", "Use a GTR test accession.")
             )
@@ -562,6 +740,10 @@ class NativeProviders:
                         "unresolved_identity", "This section requires one exact Ensembl gene identity."
                     )
                 if name == "hpa":
+                    if public_release_active():
+                        from .hpa_public import acquire
+
+                        return await acquire(self.http, ensembl)
                     return await self.adapter("protein-atlas", "get_expression_data", ensembl_id=ensembl)
                 if name == "genetics":
                     from .opentargets_workflows import qualified_gene_genetics
@@ -611,6 +793,8 @@ class NativeProviders:
                     return druggability(data)
                 return data
             if name == "pathways":
+                if public_release_active() and request.species != 9606:
+                    raise gated()
                 return await self.adapter(
                     "reactome", "find_pathways_by_gene", gene=value, species=str(request.species)
                 )
@@ -666,6 +850,10 @@ class NativeProviders:
                         params={"hugoSymbol": identity["gene"], "alteration": identity["change"]},
                         headers={"Authorization": "Bearer " + os.environ["ONCOKB_TOKEN"]},
                     )
+                if public_release_active():
+                    from .cancer_hotspots import lookup
+
+                    return await lookup(self.http, identity)
                 rows = await self.http.get(
                     "https://www.cancerhotspots.org/api/hotspots/single/byGene/" + segment(identity["gene"])
                 )
@@ -757,8 +945,12 @@ class NativeProviders:
                     "source_unavailable",
                     "The requested trial protocol module was not supplied; no absence can be inferred.",
                 )
+            if public_release_active():
+                return {**module, "source_release": data["source_release"], "url": data["url"]}
             return module
         if entity == "drug":
+            if name == "label" and source == "dailymed":
+                return await self.regulatory.daily_med(value)
             if name in {"label", "regulatory", "safety", "shortage"}:
                 endpoint = {
                     "label": "drug/label",
@@ -796,6 +988,7 @@ class NativeProviders:
                 result = await self.adapter("orange-book", "search_products", ingredient=value, limit=25)
                 return {**result, "warnings": [
                     *result.get("warnings", []),
+                    "Orange Book ingredient matching covers names containing the ingredient term, including possible salts and combinations. Verify the product ingredient and application.",
                     "Orange Book coverage is not a complete biologic approval inventory. An empty result does not establish lack of approval; biologics may be licensed under a BLA and listed in FDA's Purple Book. The regulatory section supplies separately scoped FDA records."
                 ]}
         if entity == "disease":
@@ -933,13 +1126,22 @@ class NativeProviders:
                     "limit": 10,
                 },
             )
+            rows = collection(result, ("results",))
+            if public_release_active():
+                fields = ("appl_id", "project_num", "core_project_num", "fiscal_year", "award_amount",
+                          "project_start_date", "project_end_date", "budget_start", "budget_end")
+                rows = [{**selected_fields(row, fields),
+                         **({"url": f"https://reporter.nih.gov/project-details/{row['appl_id']}"}
+                            if type(row.get("appl_id")) is int else {})} for row in rows]
             return {
-                "records": collection(result, ("results",)),
+                "records": rows,
                 "warnings": [
                     "Name-based co-mention discovery of funded projects does not prove a gene or disease relationship."
                 ],
             }
         if name == "interactions":
+            if public_release_active() and request.species != 9606:
+                raise gated()
             response = await self.http.get(
                 "https://string-db.org/api/json/network",
                 params={

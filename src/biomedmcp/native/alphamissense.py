@@ -159,9 +159,20 @@ async def protein(http, identity):
         resolved[k] for k in ("gene", "change", "accession", "sequence", "sequence_version")
     )
     metadata = await http.get("https://alphafold.ebi.ac.uk/api/prediction/" + accession)
-    if not isinstance(metadata, list) or len(metadata) != 1 or not isinstance(metadata[0], dict):
+    if not isinstance(metadata, list) or not 1 <= len(metadata) <= 64 or any(
+        not isinstance(row, dict) for row in metadata
+    ):
         invalid_shape()
-    meta = metadata[0]
+    canonical = []
+    for row in metadata:
+        observed = row.get("uniprotAccession")
+        if observed == accession:
+            canonical.append(row)
+        elif not isinstance(observed, str) or not re.fullmatch(re.escape(accession) + r"-[1-9][0-9]*", observed):
+            raise ResearchError("identity_mismatch", "AlphaFold metadata returned an unrelated protein.")
+    if len(canonical) != 1:
+        raise ResearchError("identity_mismatch", "AlphaFold metadata did not attest one canonical protein.")
+    meta = canonical[0]
     url = f"https://alphafold.ebi.ac.uk/files/AF-{accession}-F1-aa-substitutions.csv"
     if (
         meta.get("uniprotAccession") != accession

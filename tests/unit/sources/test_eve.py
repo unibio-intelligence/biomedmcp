@@ -154,10 +154,13 @@ def test_archive_bounds_and_format_are_checked(raw):
         parse_archive(raw, "BRAF_HUMAN", {})
 
 
-async def test_real_mcp_dispatch_owns_optional_eve_section_without_held_provider():
+@pytest.mark.parametrize("public", [False, True])
+async def test_real_mcp_dispatch_owns_optional_eve_section_without_held_provider(monkeypatch, public):
     from biomedmcp.receipts import verify_receipt
     from biomedmcp.output_contracts import validate_output
 
+    if public:
+        monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     service = ResearchService(http=http())
     v = (
         await execute(service, "get_variant_evidence", {"id": "BRAF V2E", "sections": ["eve"]}, scope="test")

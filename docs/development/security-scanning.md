@@ -90,9 +90,9 @@ exhaustive native-library detection, source-code security or provider readiness.
 
 
 Both public and hosted Dockerfiles use the same digest-pinned official Python
-3.13.18 Alpine 3.23 base, with `sqlite-libs` 3.54.1 from Alpine edge until
+3.13.18 Alpine 3.23 base, with `sqlite-libs` 3.55.0 from Alpine edge until
 Alpine 3.23 ships a patched SQLite. Edge keeps only its latest build, so a later
-rebuild may need that pin updated. On 2026-11-07, the Alpine `v3.23/main` index listed `sqlite-libs` 3.53.4-r0 and the `edge/main` index listed 3.54.1-r0. Its musl C library differs from the prior slim Trixie
+rebuild may need that pin updated. On 2026-12-10, the `edge/main` index listed `sqlite-libs` 3.55.0-r0, which clears CVE-2026-119586, so that advisory exception was removed. Its musl C library differs from the prior slim Trixie
 base, so scientific numerical/reference tests, transport, public Redis and
 reviewed hosted-auth contracts must qualify the built images. Zlib is pinned to
 Alpine's patched `1.4-r0` package; test-only Git and procps-ng are pinned

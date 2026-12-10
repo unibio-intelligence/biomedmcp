@@ -3,10 +3,15 @@
 Provides access to ChEMBL bioactive molecules database with composite tools.
 """
 
+import re
+
 from biomedmcp import transport as httpx
 from typing import Optional, Literal, List
 from fastmcp import FastMCP
-from biomedmcp.errors import provider_boundary
+from biomedmcp.errors import ResearchError, provider_boundary
+from biomedmcp.native.shapes import collection, invalid_shape
+from biomedmcp.public_release import active as public_release_active
+from biomedmcp.public_release import selected_fields
 from .properties import analyze_properties
 
 # Import ToolAnnotations for Anthropic compliance
@@ -43,6 +48,26 @@ async def chembl_api_request(
             response = await client.get(url, params=params or {})
             response.raise_for_status()
             return response.json()
+
+
+async def data_release():
+    status = await chembl_api_request("status")
+    version = status.get("chembl_db_version") if isinstance(status, dict) else None
+    if not isinstance(version, str) or not re.fullmatch(r"ChEMBL_[1-9]\d*", version, re.IGNORECASE):
+        invalid_shape()
+    return version
+
+
+def reviewed_identity(row, version):
+    identifier = row.get("molecule_chembl_id") if isinstance(row, dict) else None
+    if not isinstance(identifier, str) or not re.fullmatch(r"CHEMBL[1-9]\d*", identifier):
+        invalid_shape()
+    projected = selected_fields(row, ("molecule_chembl_id", "pref_name", "molecule_type", "max_phase"))
+    hierarchy = row.get("molecule_hierarchy")
+    if isinstance(hierarchy, dict):
+        projected["molecule_hierarchy"] = selected_fields(hierarchy, ("parent_chembl_id",))
+    return {**projected, "source_release": version,
+            "url": f"https://www.ebi.ac.uk/chembl/explore/compound/{identifier}"}
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
@@ -85,6 +110,13 @@ async def search_compounds(
 
     if search_type == "name":
         params["q"] = query
+        if public_release_active():
+            version = await data_release()
+            result = await chembl_api_request("molecule/search", params)
+            if await data_release() != version:
+                raise ResearchError("source_version_changed", "The ChEMBL data release changed during acquisition.", retryable=True)
+            return {"search_type": "name", "query": query, "source_release": version,
+                    "molecules": [reviewed_identity(row, version) for row in collection(result, ("molecules",))]}
         result = await chembl_api_request("molecule/search", params)
     elif search_type == "inchi":
         # InChI search using molecule search endpoint
@@ -133,6 +165,15 @@ async def get_compound_details(
         # Get ibuprofen details with all structure formats
         "CHEMBL521", structure_format="all"
     """
+    if public_release_active():
+        version = await data_release()
+        result = await chembl_api_request("molecule", chembl_id=chembl_id)
+        if await data_release() != version:
+            raise ResearchError("source_version_changed", "The ChEMBL data release changed during acquisition.", retryable=True)
+        projected = reviewed_identity(result, version)
+        if projected["molecule_chembl_id"] != chembl_id.upper():
+            invalid_shape()
+        return projected
     result = await chembl_api_request("molecule", chembl_id=chembl_id)
 
     # Filter response based on parameters

@@ -16,6 +16,8 @@ active_observation = ContextVar("ubi_source_observation", default=None)
 # Unknown exception classes/codes are deliberately represented as internal_error.
 ERROR_CODES = frozenset(
     [
+        "evidence_evicted",
+        "evidence_expired",
         "evidence_invalid_data",
         "evidence_resource_budget",
         "evidence_timeout",
@@ -42,6 +44,8 @@ ERROR_CODES = frozenset(
         "ambiguous_gene",
         "ambiguous_identifier",
         "ambiguous_source",
+        "assembly_required",
+        "batch_result_unavailable",
         "authentication_failed",
         "cache_invalid_data",
         "cache_unavailable",
@@ -76,17 +80,21 @@ ERROR_CODES = frozenset(
         "operation_timeout",
         "provider_budget_unavailable",
         "provider_busy",
+        "protected_patient_input",
+        "personal_medical_request",
         "remote_unavailable",
         "response_too_large",
         "source_access_denied",
         "source_authentication_failed",
         "source_connection_rejected",
+        "source_license_unreleased",
         "source_not_found",
         "source_plan_conflict",
         "source_rate_limited",
         "source_restricted",
         "source_timeout",
         "source_unavailable",
+        "source_version_changed",
         "source_url_rejected",
         "study_assay_unavailable",
         "study_budget_exceeded",
@@ -123,14 +131,16 @@ ERROR_CODES = frozenset(
 @lru_cache(maxsize=1)
 def labels():
     # Lazy imports avoid the adapter/runtime/evidence import cycle.
-    from .extensions import MODELS
-    from .native.catalog import ADVANCED, SECTIONS
+    from .extensions import MODELS, PROFILE_MODELS
+    from .native.catalog import ADVANCED, RELATIONS, SECTIONS
     from .source_policy import source_names
 
     operations = {"search", "get", "relate", "gene_identity", "taxonomy_identity", "get:record"}
     operations.update(op for ops in ADVANCED.values() for op in ops)
     operations.update(op for ops in MODELS.values() for op in ops)
+    operations.update(op for ops in PROFILE_MODELS.values() for op in ops)
     operations.update("get:" + section for sections in SECTIONS.values() for section in sections)
+    operations.update("relate:" + relation for relations in RELATIONS.values() for relation in relations)
     return frozenset([*source_names(), "ncbi", "article-content"]), frozenset(operations)
 
 

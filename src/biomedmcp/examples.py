@@ -757,13 +757,32 @@ def by_id(identifier):
     return next(item for item in EXAMPLES if item.id == identifier)
 
 
+def release_examples():
+    return (
+        by_id("gene-record"), by_id("gene-search"), by_id("literature-date"), by_id("trial-phase"),
+        example("pubmed-record", "Publication metadata", "get_record", {"entity": "article", "id": "PMID:28304224"}),
+        example("trial-criteria", "Registry eligibility fields", "get_record", {"entity": "trial", "id": "NCT02392559", "sections": ["eligibility"]}),
+        example("clinvar-record", "ClinVar assertions for an rsID", "get_variant_evidence", {"id": "rs11591147", "sections": ["clinvar"]}),
+        example("fda-approvals", "FDA approvals by ingredient", "get_record", {"entity": "drug", "id": "atorvastatin", "sections": ["approvals"]}),
+    )
+
+
 def description(base, operation):
     # One full call keeps discovery compact; all calls remain in the guide.
+    from .public_release import active
+
+    if active():
+        item = next((item for item in release_examples() if item.operation == operation), None)
+        return base + " Example " + item.arguments_json if item else base
     return base + " e.g. " + for_operation(operation)[0].arguments_json
 
 
 def guide_examples(hidden=frozenset()):
     """Executable examples for the tools this deployment serves."""
+    from .public_release import active
+
+    if active():
+        return "\n\n".join(f"{item.label}\n\n`{item.operation}({item.arguments_json})`" for item in release_examples())
     lines = [
         "## Executable examples",
         "",

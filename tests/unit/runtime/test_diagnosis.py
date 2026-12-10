@@ -60,7 +60,7 @@ async def test_mcp_diagnosis_keeps_thirteen_tools_and_never_contacts_sources(mon
     monkeypatch.setattr(transport.AsyncClient, "request", forbidden)
     monkeypatch.setenv("UBI_PROFILE", "local")
     async with Client(create_server(service=ResearchService())) as client:
-        assert len(await client.list_tools()) == 13
+        assert len(await client.list_tools()) == 14
         result = await client.call_tool("get_capabilities", {"source": "gtex", "diagnose": True})
     row = result.structured_content["diagnosis"][0]
     assert row["source"] == "gtex" and row["health"] == "not_probed"

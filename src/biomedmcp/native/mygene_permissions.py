@@ -14,8 +14,11 @@ def check_fields(value):
 
 
 def projection(value):
+    from ..public_release import active
+
     rows = collection(value, ("hits",))
+    fields = FIELDS - {"go", "uniprot"} if active() else FIELDS
     return {
         **{key: value[key] for key in ("success", "total", "took") if key in value},
-        "hits": [{key: row[key] for key in (*FIELDS, "_id", "_score") if key in row} for row in rows],
+        "hits": [{key: row[key] for key in (*fields, "_id", "_score") if key in row} for row in rows],
     }

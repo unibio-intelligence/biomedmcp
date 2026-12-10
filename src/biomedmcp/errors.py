@@ -5,11 +5,13 @@ from functools import cache, wraps
 
 
 def correction_for(code: str) -> str:
+    if code == "idempotency_conflict":
+        return "Use a new idempotency key for changed arguments, or resend the identical original calls."
     if code in {"accounting_unresolved", "request_in_progress", "reservation_reconciled"}:
         return "Retain the original request key and ask the operator to inspect accounting status before retrying; do not submit a new idempotency key."
     if code == "replay_denied":
         return "Use the original authorized client and account; do not reuse another caller's request key."
-    if code in {"evidence_unavailable", "evidence_invalid_data"}:
+    if code in {"evidence_unavailable", "evidence_invalid_data", "evidence_expired", "evidence_evicted"}:
         return "Repeat the original public request to obtain a new scoped evidence snapshot; retain saved evidence and do not infer absence."
     if code == "invalid_resource":
         return (

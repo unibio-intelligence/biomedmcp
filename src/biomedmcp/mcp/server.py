@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import json
 import os
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 
 from mcp.types import Icon, ToolAnnotations
 from pydantic import BaseModel
@@ -20,6 +20,8 @@ from ..domain import ResearchService
 from ..errors import ResearchError
 from ..examples import by_id, guide_examples
 from ..examples import description as example_description
+from ..public_release import PROFILE, SCOPE, check_input
+from ..public_release import active as public_release_active
 from ..request_telemetry import phase, request_trace
 from ..runtime import ProviderRuntime
 from .http_security import PublicMCP, trust_policy
@@ -45,10 +47,12 @@ def server_instructions():
     return (
         f"Public biomedical research. Use {tasks} for their scientific tasks. Use search_records/get_record for remaining records, find_related for linked records, build_dossier for declared dossiers, and get_capabilities for sections, workflows and source operation schemas. Preserve source, species, release and section outcomes. A provider failure is not evidence of absence. Dossier sections are compact: follow their next_actions for complete sections. "
         + SOURCE_POLICY
+        + (" " + SCOPE if public_release_active() else "")
     )
 
 
-def create_server(*, service=None, settings=None, ledger=None, boundary=None, credential_context=None):
+def create_server(*, service=None, settings=None, ledger=None, boundary=None, credential_context=None,
+                  evidence_cache_factory=None):
     from ..logging_safety import install_log_redaction
 
     install_log_redaction()
@@ -75,39 +79,37 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
             finally:
                 state["ready"] = False
             return
-        redis = None
         from .. import transport
 
-        transport_started = False
         try:
-            async with asyncio.timeout(DEPENDENCY_PROBE_TIMEOUT):
-                await dependencies_ready(settings, ledger)
-                if settings.redis_url:
-                    from redis.asyncio import Redis
+            async with AsyncExitStack() as connections:
+                async with asyncio.timeout(DEPENDENCY_PROBE_TIMEOUT):
+                    await dependencies_ready(settings, ledger)
+                    redis = None
+                    if settings.redis_url:
+                        from redis.asyncio import Redis
 
-                    redis = Redis.from_url(settings.redis_url)
-                runtime = ProviderRuntime(redis=redis)
-                await runtime.check_dependencies()
-                transport.configure(redis=redis)
-                transport_started = True
-                state["service"] = ResearchService(runtime=runtime)
+                        redis = Redis.from_url(settings.redis_url)
+                        connections.push_async_callback(redis.aclose)
+                    runtime = ProviderRuntime(redis=redis)
+                    await runtime.check_dependencies()
+                    evidence_cache = None
+                    if evidence_cache_factory is not None:
+                        evidence_cache = await connections.enter_async_context(evidence_cache_factory())
+                    transport.configure(redis=redis)
+                    connections.push_async_callback(transport.shutdown)
+                    state["service"] = ResearchService(runtime=runtime, evidence_cache=evidence_cache)
                 state["ready"] = True
-            yield
-        finally:
-            state["ready"] = False
-            try:
-                if transport_started:
-                    await transport.shutdown()
-            finally:
                 try:
-                    if redis is not None:
-                        await redis.aclose()
+                    yield
                 finally:
-                    try:
-                        await close_auth(server.auth)
-                    finally:
-                        if close_ledger is not None:
-                            await close_ledger(ledger)
+                    state["ready"] = False
+        finally:
+            try:
+                await close_auth(server.auth)
+            finally:
+                if close_ledger is not None:
+                    await close_ledger(ledger)
 
     server = PublicMCP(
         DISPLAY_NAME,
@@ -149,13 +151,15 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
                 else {"operation_params": params, "provider_credential_partition": credentials.partition}
             )
             with phase("accounting"):
+                batch = getattr(research_service(), "runtime", None) if name == "run_batch" and key else None
                 return await accounted(
-                    ledger, context, "public." + name, accounting_params, operation, key=key, cost=cost
+                    ledger, context, "public." + name, accounting_params, operation, key=key, cost=cost,
+                    **({"batch_cache": batch.cache} if getattr(batch, "cache", None) is not None else {}),
                 )
 
     from ..output_contracts import output_schema
-    from ..public_catalog import DESCRIPTIONS, TITLES, exposed_tools, schema
-    from ..utility_contracts import UTILITY_MODELS, validate_utility
+    from ..public_catalog import DESCRIPTIONS, TITLES, connector_schema, exposed_tools, registered_tools
+    from ..utility_contracts import UTILITY_DESCRIPTIONS, validate_utility
     from .catalog_tool import CatalogTool
 
     async def invoke_catalog(name, arguments):
@@ -169,7 +173,14 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
             ) from None
 
     async def invoke_public(name, arguments):
+        check_input(arguments)
         utility = validate_utility(name, arguments)
+        if name == "read_evidence":
+            from ..recovery import parse_uri
+
+            parse_uri(utility.uri)
+            return await run("evidence_read", {"uri": utility.uri},
+                             lambda scope: research_service().read_evidence(utility.uri, scope=scope))
         if name == "get_quota":
             value = await ledger.snapshot(current_context(settings.resource).account_id)
             return {**value, "schema_version": "1.0"}
@@ -178,12 +189,23 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
             admission = getattr(boundary, "admit_public_read", None)
             if admission is not None:
                 await admission(context)
-            return await dispatch(research_service(), name, arguments, scope=context.cache_scope)
+            value = await dispatch(research_service(), name, arguments, scope=context.cache_scope)
+            if settings_url := getattr(server, "provider_key_settings_url", None):
+                from ..provider_credentials import PROVIDERS
+
+                value["provider_key_settings"] = {
+                    "url": settings_url,
+                    "providers": sorted(PROVIDERS),
+                    "instructions": "Sign in to manage your provider keys. The connector uses saved keys only with a separate use grant.",
+                }
+                if use_action := getattr(server, "provider_key_use_action", None):
+                    value["provider_key_settings"]["use_action"] = use_action
+            return value
         if name == "run_batch":
             calls = [call.model_dump(mode="json") for call in utility.calls]
             return await run(
                 name,
-                calls,
+                {"release_profile": PROFILE, "calls": calls} if public_release_active() else calls,
                 lambda scope: dispatch(research_service(), name, {"calls": calls}, scope=scope),
                 key=utility.idempotency_key,
                 cost=len(calls),
@@ -195,32 +217,34 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
         )
 
     utility_descriptions = {
-        "run_batch": "Run up to ten independent read calls in parallel with one quota reservation; each result keeps its own outcome. build_dossier and utilities are not batchable.",
-        "get_capabilities": "List enabled sources, entity sections, dossier workflows and source operations with exact parameter schemas. Narrow with source or entity; diagnose=true probes source health. Examples: biomedmcp://guide.",
+        **UTILITY_DESCRIPTIONS,
         "get_quota": "Show this request's research allowance and reset times. Anonymous quotas are per outbound network; a connector that changes networks can see a fresh zero. Sign in for an account allowance that follows you across networks.",
     }
-    utility_titles = {"run_batch": "Run batched reads", "get_capabilities": "List capabilities", "get_quota": "Check quota"}
+    utility_titles = {"run_batch": "Run batched reads", "get_capabilities": "List capabilities",
+                      "get_quota": "Check quota", "read_evidence": "Read evidence snapshot"}
     exposed = exposed_tools()
 
     def tool_schema(name):
-        value = schema(name)
+        value = connector_schema(name)
         if name == "run_batch":
             # Batches may name only tools this deployment serves.
             operation = value["$defs"]["BatchCall"]["properties"]["operation"]
             operation["enum"] = [item for item in operation["enum"] if item in exposed or item not in TITLES]
         return value
 
-    for name in (*exposed, *UTILITY_MODELS):
+    for name in registered_tools():
+        description = (
+            DESCRIPTIONS[name] if name in TITLES else utility_descriptions[name] if name == "read_evidence"
+            else example_description(utility_descriptions[name], name)
+        )
         server.add_tool(
             CatalogTool(
                 name=name,
                 title=TITLES.get(name) or utility_titles[name],
-                description=DESCRIPTIONS[name]
-                if name in TITLES
-                else example_description(utility_descriptions[name], name),
+                description=f"{SCOPE} {description}" if public_release_active() else description,
                 parameters=tool_schema(name),
                 output_schema=output_schema(name),
-                annotations=LOCAL_READ if name in {"get_capabilities", "get_quota"} else READ,
+                annotations=LOCAL_READ if name in {"get_capabilities", "get_quota", "read_evidence"} else READ,
                 runner=invoke_catalog,
             )
         )
@@ -244,6 +268,7 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
             )
             + "; search_records/get_record cover remaining records. Resolve ambiguity with resolve_entity before joining biological records. For deeper source functionality inspect get_capabilities. Dossiers (build_dossier) return compact sections with follow-up requests for complete sections and preserve partial failures.\n\n"
             + SOURCE_POLICY
+            + ("\n\n" + SCOPE if public_release_active() else "")
             + "\n\nSelected typed scientific records have optional schemas at biomedmcp://schemas/records/{family}, where family is literature, trial, variant, expression, qtl, study or study_derived. Read a schema when validating those records; schema availability does not grant source permissions or establish provider health."
             + "\n\n"
             + guide_examples(hidden=frozenset(TITLES) - set(exposed))
@@ -331,6 +356,8 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
                     runtime = getattr(state["service"], "runtime", None)
                     if runtime is not None:
                         await runtime.check_dependencies()
+                    if evidence_cache_factory is not None and service is None:
+                        await state["service"].evidence.cache.redis.ping()
             except Exception:  # noqa: BLE001 -- readiness must return a sanitized unavailable status
                 healthy = False
         return JSONResponse({"ready": healthy, "auth": settings.profile}, status_code=200 if healthy else 503)

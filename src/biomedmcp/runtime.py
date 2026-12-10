@@ -12,7 +12,7 @@ import os
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from typing import Any
 
@@ -20,6 +20,7 @@ import structlog
 from redis.exceptions import RedisError
 
 from .errors import ResearchError
+from .native import PREVIOUS_REVISION, REVISION
 from .telemetry import (
     Observation,
     RuntimeMetrics,
@@ -31,28 +32,61 @@ from .telemetry import (
 )
 
 log = structlog.get_logger(__name__)
+CACHE_VALUE_BYTES = 1_000_000
 operation_deadline = ContextVar("ubi_operation_deadline", default=None)
 _anonymous_pagination = ContextVar("biomedmcp_anonymous_pagination", default=None)
 
 
 @contextmanager
-def anonymous_pagination(*, scope: str, resource: str):
+def anonymous_pagination(*, scope: str, resource: str, evidence_owner: str | None = None):
     """Trusted hosting opt-in for query-bound public continuation capabilities.
 
     The cursor grants one query's public continuation, not the original guest
     identity. Evidence snapshots, account data and personal keys keep their own
     scopes. Never infer this context from client metadata, parameters or IPs.
     """
-    token = _anonymous_pagination.set((scope, resource))
+    token = _anonymous_pagination.set((scope, resource, evidence_owner))
     try:
         yield
     finally:
         _anonymous_pagination.reset(token)
 
 
+def evidence_admission_scope(scope):
+    context = _anonymous_pagination.get()
+    if context is not None and context[0] == scope and context[2] is not None:
+        return "guest-network:" + context[2]
+    return scope
+
+
 def remaining_budget(default: float) -> float:
     deadline = operation_deadline.get()
     return default if deadline is None else max(0.001, min(default, deadline - time.monotonic()))
+
+
+@contextmanager
+def deadline_share(share, *, max_reserve=math.inf):
+    """Make part of the current request budget available to one acquisition stage."""
+    deadline = operation_deadline.get()
+    if deadline is None:
+        yield None
+        return
+    reserve = min(max_reserve, max(0, deadline - time.monotonic()) * (1 - share))
+    deadline -= reserve
+    token = operation_deadline.set(deadline)
+    try:
+        yield deadline
+    finally:
+        operation_deadline.reset(token)
+
+
+@asynccontextmanager
+async def optional_acquisition_budget(share):
+    with deadline_share(share) as deadline:
+        async with asyncio.timeout_at(deadline):
+            # Give the source timeout envelopes time to reach the composition.
+            with deadline_share(0.9, max_reserve=0.5):
+                yield
 
 
 def public_continuation_resource(scope):
@@ -77,10 +111,11 @@ def digest(value: Any) -> str:
 
 
 class CursorCodec:
-    def __init__(self, key: bytes):
+    def __init__(self, key: bytes, *, previous_revision_allowed=True):
         if len(key) < 32:
             raise ValueError("Cursor signing key must have at least 32 bytes")
         self.key = key
+        self.previous_revision_allowed = previous_revision_allowed
 
     @staticmethod
     def scope_hash(scope):
@@ -110,8 +145,14 @@ class CursorCodec:
             if not hmac.compare_digest(signature, hmac.new(self.key, payload, hashlib.sha256).digest()):
                 raise ValueError("signature")
             value = json.loads(payload)
+            accepted_queries = {digest(query)}
             if (
-                value["q"] != digest(query)
+                self.previous_revision_allowed and isinstance(query, dict)
+                and query.get("implementation") == REVISION and "date_order_contract" not in query
+            ):
+                accepted_queries.add(digest({**query, "implementation": PREVIOUS_REVISION}))
+            if (
+                value["q"] not in accepted_queries
                 or value["s"] not in {digest(scope), self.scope_hash(scope)}
                 or value["e"] < time.time()
                 or not 0 <= value["o"] <= 1000
@@ -124,16 +165,23 @@ class CursorCodec:
             ) from exc
 
 
+def encode_cache_value(value: Any) -> str:
+    return json.dumps(value, allow_nan=False, default=str)
+
+
 class ResultCache:
     def __init__(self, redis=None, *, max_entries: int = 256):
+        from .public_release import PROFILE, active
+
         self.redis = redis
+        self.namespace = PROFILE + ":" if active() else ""
         self.max_entries = max_entries
         self.values: OrderedDict[str, tuple[float, Any]] = OrderedDict()
 
     async def get(self, key: str) -> Any | None:
         from .provider_credentials import cache_key
 
-        key = cache_key(key)
+        key = self.namespace + cache_key(key)
         if self.redis:
             try:
                 value = await self.redis.get("biomedmcp:result:" + key)
@@ -166,12 +214,18 @@ class ResultCache:
         self.values.pop(key, None)
         return None
 
+    async def put_evidence(self, key: str, value: Any, ttl: int, limit: int):
+        return await self._put(key, value, ttl, evidence_limit=limit)
+
     async def put(self, key: str, value: Any, ttl: int):
+        return await self._put(key, value, ttl)
+
+    async def _put(self, key: str, value: Any, ttl: int, *, evidence_limit: int | None = None):
         from .provider_credentials import cache_key
 
-        key = cache_key(key)
-        encoded = json.dumps(value, allow_nan=False, default=str)
-        if len(encoded.encode()) > 1_000_000:
+        key = self.namespace + cache_key(key)
+        encoded = encode_cache_value(value)
+        if len(encoded.encode()) > CACHE_VALUE_BYTES:
             return False
         if self.redis:
             try:
@@ -181,10 +235,26 @@ class ResultCache:
                     "cache_unavailable", "The result cache is unavailable; retry later.", retryable=True
                 ) from None
         else:
-            self.values[key] = (time.monotonic() + ttl, json.loads(encoded))
+            now = time.monotonic()
+            evidence_prefix = self.namespace + "{evidence}:"
+            is_evidence = key.startswith(evidence_prefix)
+            if evidence_limit is not None:
+                from .recovery import MAX_SNAPSHOTS_PER_CALLER
+
+                for name, (expires_at, _) in list(self.values.items()):
+                    if name.startswith(evidence_prefix) and expires_at <= now:
+                        self.values.pop(name)
+                slots = sum(name.startswith(evidence_prefix) for name in self.values)
+                caller_prefix = key.rsplit(":", 1)[0] + ":"
+                caller_slots = sum(name.startswith(caller_prefix) for name in self.values)
+                if key not in self.values and (slots >= evidence_limit or caller_slots >= MAX_SNAPSHOTS_PER_CALLER):
+                    return False
+            self.values[key] = (now + ttl, json.loads(encoded))
             self.values.move_to_end(key)
-            while len(self.values) > self.max_entries:
-                self.values.popitem(last=False)
+            if not is_evidence and len(self.values) > self.max_entries:
+                ordinary = [name for name in self.values if not name.startswith(evidence_prefix)]
+                for name in ordinary[: max(0, len(ordinary) - self.max_entries)]:
+                    self.values.pop(name)
         return True
 
 
@@ -282,7 +352,12 @@ class ProviderRuntime:
         key = cursor_key or os.getenv("UBI_CURSOR_KEY", "").encode()
         if not key:
             key = os.urandom(32)
-        self.cursors = CursorCodec(key)
+        from .public_release import PROFILE, active
+
+        public_release = active()
+        if public_release:
+            key = hmac.digest(key, PROFILE.encode(), "sha256")
+        self.cursors = CursorCodec(key, previous_revision_allowed=not public_release)
         self._readiness_gate = asyncio.Lock()
 
     async def check_dependencies(self):

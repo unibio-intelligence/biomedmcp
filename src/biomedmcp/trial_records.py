@@ -1,10 +1,89 @@
 """Registry assertions preserve their source coding and enrollment meaning."""
 
+import json
+import re
+from functools import cache
+from importlib.resources import files
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .errors import ResearchError
+
+
+@cache
+def registry_countries():
+    values = json.loads(files("biomedmcp").joinpath("trial-countries.json").read_text())
+    return {" ".join(name.split()).casefold(): name.strip() for name in values["names"]}
+
+
+COUNTRY_ALIASES = {
+    "us": "United States", "usa": "United States", "u.s.": "United States", "u.s.a.": "United States",
+    "united states of america": "United States", "ca": "Canada", "can": "Canada",
+    "uk": "United Kingdom", "gb": "United Kingdom", "gbr": "United Kingdom",
+    "au": "Australia", "aus": "Australia", "fr": "France", "fra": "France",
+    "de": "Germany", "deu": "Germany", "jp": "Japan", "jpn": "Japan",
+}
+
+
+def country_name(value):
+    key = " ".join(value.split()).casefold()
+    return COUNTRY_ALIASES.get(key) or registry_countries().get(key)
+
+
+def normalize_trial_filters(filters, source):
+    from clinical_trials_mcp.contracts import PHASE_COMBINATIONS, PHASES, STATUSES
+
+    if source == "nci":
+        if filters.get("country"):
+            raise ResearchError(
+                "unsupported_filter", "Country filtering requires source=clinical-trials.",
+                correction="Set filters.source to clinical-trials and use the registry's country name.",
+            )
+        return filters
+    normalized = dict(filters)
+    for field, allowed, normalize in (
+        ("phase", PHASES | PHASE_COMBINATIONS.keys(), lambda value: re.sub(r"(?<=PHASE)_+(?=[1-4](?:_|$))", "", value)),
+        ("status", STATUSES, lambda value: value),
+    ):
+        if field not in filters:
+            continue
+        value = normalize(re.sub(r"[\s,/-]+", "_", filters[field].strip().upper()))
+        if field == "phase" and re.fullmatch(r"PHASE[12]_[23]", value):
+            value = value[:-1] + "PHASE" + value[-1]
+        if value not in allowed:
+            raise ResearchError(
+                "invalid_parameters", f"Unknown ClinicalTrials.gov {field}.",
+                correction=f"Use one of: {', '.join(sorted(allowed))}.",
+                details=[{"path": f"$.filters.{field}", "constraint": "enum"}],
+            )
+        normalized[field] = value
+    if "country" in filters:
+        normalized["country"] = country_name(filters["country"])
+        if not normalized["country"]:
+            raise ResearchError(
+                "invalid_parameters", "Unknown ClinicalTrials.gov country.",
+                correction="Use a registry country name or a supported alias such as US, USA, CA, or UK.",
+                details=[{"path": "$.filters.country", "constraint": "registry_country"}],
+            )
+    return normalized
+
+
+def has_trial_country(row, country):
+    protocol = module(row, "protocolSection")
+    locations = module(protocol, "contactsLocationsModule").get("locations", [])
+    if not isinstance(locations, list):
+        invalid_trial()
+    matches = []
+    for location in locations:
+        if not isinstance(location, dict):
+            invalid_trial()
+        name = location.get("country")
+        if name is not None and not isinstance(name, str):
+            invalid_trial()
+        if name:
+            matches.append(country_name(name))
+    return country in matches
 
 
 class TrialIdentity(BaseModel):
@@ -28,8 +107,6 @@ class TrialIdentity(BaseModel):
 
     @model_validator(mode="after")
     def identity(self):
-        import re
-
         pattern = r"NCT\d{8}" if self.namespace == "nct" else r"NCI-\d{4}-\d{5,}"
         if not re.fullmatch(pattern, self.value) or self.value == "NCT00000000":
             raise ValueError("Invalid trial registry identity")
@@ -127,6 +204,7 @@ def trial_record(row, source):
             invalid_trial()
         ids = [{"namespace": "nct", "value": value} for value in [identity.get("nctId"), *aliases]]
         values = {
+            "url": f"https://clinicaltrials.gov/study/{identity.get('nctId')}",
             "title": identity.get("briefTitle"),
             "status": status,
             "phases": phases,
@@ -177,7 +255,7 @@ def trial_record(row, source):
                 "source": source,
                 "identities": ids,
                 "species": 9606,
-                "source_release": None,
+                "source_release": row.get("clinical_trials_data_timestamp") if source == "clinical-trials" else None,
                 "evidence_ids": [],
             }
         ).model_dump(mode="json")

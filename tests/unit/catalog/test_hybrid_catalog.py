@@ -173,7 +173,7 @@ async def test_live_catalog_stays_within_reviewed_schema_budget(monkeypatch):
     monkeypatch.setenv("UBI_PROFILE", "local")
     async with Client(create_server()) as client:
         tools = [t.model_dump(mode="json", exclude_none=True) for t in await client.list_tools()]
-    assert len(tools) == 13
+    assert len(tools) == 14
     from biomedmcp.output_contracts import (
         CATALOG_BYTE_BUDGET,
         MODEL_VISIBLE_BYTE_BUDGET,

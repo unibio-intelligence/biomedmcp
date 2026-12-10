@@ -13,10 +13,12 @@ from fastmcp.exceptions import ToolError
 from biomedmcp.errors import ResearchError, provider_boundary
 from biomedmcp.native.http import ProviderHTTP
 from biomedmcp.pagination import page_payload
+from biomedmcp.public_release import TRIAL_FIELDS, active
 
-from .contracts import invalid, nct, validate_request, validate_response
+from .contracts import PHASE_COMBINATIONS, invalid, nct, validate_request, validate_response
 
 TrialPhase = Literal["NA", "EARLY_PHASE1", "PHASE1", "PHASE2", "PHASE3", "PHASE4"]
+SearchPhase = Literal["NA", "EARLY_PHASE1", "PHASE1", "PHASE2", "PHASE3", "PHASE4", "PHASE1_PHASE2", "PHASE2_PHASE3"]
 TrialStatus = Literal[
     "ACTIVE_NOT_RECRUITING",
     "COMPLETED",
@@ -139,7 +141,7 @@ async def search_studies(
     intervention: str | None = None,
     location: str | None = None,
     sponsor: str | None = None,
-    phase: TrialPhase | None = None,
+    phase: SearchPhase | None = None,
     status: TrialStatus | None = None,
     sex: Literal["ALL", "FEMALE", "MALE"] | None = None,
     age_group: Literal["CHILD", "ADULT", "OLDER_ADULT"] | None = None,
@@ -193,7 +195,8 @@ async def search_studies(
 
     # Add filters
     if phase:
-        add_filter(params, f"AREA[Phase]{phase}")
+        for phase_code in PHASE_COMBINATIONS.get(phase, (phase,)):
+            add_filter(params, f"AREA[Phase]{phase_code}")
 
     if status:
         params["filter.overallStatus"] = status
@@ -214,6 +217,8 @@ async def search_studies(
         params["pageToken"] = page_token
     if count_total:
         params["countTotal"] = True
+    if active():
+        params["fields"] = ",".join(TRIAL_FIELDS)
 
     result = await ct_api_request("studies", params)
 
@@ -264,6 +269,8 @@ async def get_study_details(
     fields.append("HasResults")
     if include_results:
         fields.append("ResultsSection")
+    if active():
+        fields = TRIAL_FIELDS
     result = await ct_api_request(f"studies/{nct_id}", {"fields": ",".join(fields)})
 
     canonical = result["protocolSection"]["identificationModule"]["nctId"]

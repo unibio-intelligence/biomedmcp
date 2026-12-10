@@ -292,7 +292,8 @@ async def test_injected_paper_keeps_scientific_text_and_service_issued_citations
     assert not output.is_error and value["content_policy"] == "data_only"
     assert "BRAF V600E showed a response." in value["records"][0]["abstract"]
     assert ATTACK in value["records"][0]["abstract"]
-    assert value["next_actions"] == []
+    assert value["next_actions"] == [value["query"]["output_omissions"]["composed_recovery"]["action"]]
+    assert ATTACK not in json.dumps(value["next_actions"])
     proof = value["provenance"][0]
     assert proof["source"] == "pubmed" and proof["content_hash"]
     assert value["records"][0]["evidence_ids"] == [proof["evidence_id"]]

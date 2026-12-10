@@ -10,6 +10,12 @@ from ..pagination import page_payload
 from .shapes import collection, invalid_shape
 
 BASE = "https://www.ebi.ac.uk/ols4/api"
+# The substance and the GWAS measurement are distinct EFO entries. Use this
+# verified measurement as a discovery candidate for the common shorthand.
+GWAS_MEASUREMENT_QUERIES = {
+    "ldl cholesterol": "low density lipoprotein cholesterol measurement",
+    "low density lipoprotein cholesterol": "low density lipoprotein cholesterol measurement",
+}
 
 
 def _object(value):
@@ -169,3 +175,51 @@ async def record(http, identity):
     if len(rows) != 1 or counts != {"size": 1, "totalElements": 1, "totalPages": 1, "number": 0}:
         invalid_shape()
     return term(rows[0], requested_id=identity)
+
+
+async def gwas_traits(http, query, limit, offset):
+    lookup = GWAS_MEASUREMENT_QUERIES.get(" ".join(query.casefold().split()), query)
+    payload = _object(await http.get(
+        BASE + "/search",
+        params={"q": lookup, "ontology": "efo", "rows": limit, "start": offset, "type": "class"},
+    ))
+    rows = collection(payload, ("response", "docs"))
+    response = _object(payload["response"])
+    total, start = _count(response.get("numFound")), _count(response.get("start"))
+    if start != offset or len(rows) > limit or (rows and offset + len(rows) > total) or (not rows and offset < total):
+        invalid_shape()
+    if "responseHeader" in payload and _object(payload["responseHeader"]).get("status") != 0:
+        invalid_shape()
+    normalized = []
+    for row in rows:
+        identity = _text(row.get("obo_id"))
+        if not re.fullmatch(r"(?:EFO|MONDO|HP):\d+", identity):
+            continue
+        if row.get("type") != "class" or row.get("is_obsolete") is True:
+            continue
+        title = _text(row.get("label"))
+        synonyms = row.get("synonym") or row.get("synonyms") or []
+        _strings(synonyms)
+        key = " ".join(query.casefold().split())
+        match = next((
+            scope for scope, names in (("preferred_label", [title]), ("ontology_synonym", synonyms))
+            if key in {" ".join(name.casefold().split()) for name in names}
+        ), "candidate")
+        if lookup != query and title.casefold() == lookup.casefold():
+            match = "mapped_measurement_candidate"
+        normalized.append({
+            "id": identity,
+            "record_type": "gwas_trait",
+            "label": title,
+            "match_scope": match,
+            "url": "https://www.ebi.ac.uk/gwas/efotraits/" + identity.replace(":", "_"),
+        })
+    exhausted = offset + len(rows) >= total
+    return page_payload(
+        sorted(normalized, key=lambda row: {
+            "preferred_label": 0, "ontology_synonym": 1, "mapped_measurement_candidate": 1, "candidate": 2,
+        }[row["match_scope"]]),
+        raw_count=len(rows), total=total, exhausted=exhausted,
+        next_offset=None if exhausted else offset + len(rows),
+        filtered_count=len(rows) - len(normalized), exhaustion_basis="total",
+    )

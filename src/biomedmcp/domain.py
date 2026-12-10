@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
+from contextlib import nullcontext
 
 from pydantic import ValidationError
 from redis.exceptions import RedisError
@@ -15,7 +17,6 @@ from .evidence import article_identifiers, compose_evidence, records_from, secti
 from .extensions import ExtendedSources
 from .native import REVISION
 from .native.catalog import (
-    ADVANCED,
     ALIASES,
     RECORD_OWNER,
     RELATIONS,
@@ -27,11 +28,18 @@ from .native.catalog import (
 from .native.civic import CivicContinuation
 from .native.civic import parameters as civic_parameters
 from .native.identity import gene_matches, qualify_gene
-from .native.literature import article_id, plan_sources, rank_articles
-from .native.providers import NativeProviders
-from .pagination import MAX_PROVIDER_PAGE, PAGE_LIMIT_WARNING, page_continuation, page_from
-from .runtime import ProviderRuntime, digest
-from .trial_records import rank_trials
+from .native.literature import article_id, date_filter_basis, exact_article_query, plan_sources, rank_articles
+from .native.providers import CHEMBL_ID, DRUG_INGREDIENT_SECTIONS, NativeProviders
+from .pagination import (
+    MAX_PROVIDER_PAGE,
+    PAGE_LIMIT_WARNING,
+    load_continuation,
+    page_continuation,
+    page_from,
+    store_continuation,
+)
+from .runtime import ProviderRuntime, deadline_share, digest, optional_acquisition_budget
+from .trial_records import normalize_trial_filters, rank_trials
 
 
 def bounded_section_page(section, next_page):
@@ -53,6 +61,7 @@ SEARCH_FILTERS = {
         "source",
         "date_from",
         "date_to",
+        "date_basis",
         "open_access",
         "no_preprints",
         "sort",
@@ -61,7 +70,7 @@ SEARCH_FILTERS = {
         "article_type",
         "ranking_mode",
     },
-    "trial": {"gene", "disease", "drug", "source", "phase", "status"},
+    "trial": {"gene", "disease", "drug", "source", "phase", "status", "country"},
     "variant": {
         "gene",
         "hgvsp",
@@ -91,10 +100,11 @@ WORKFLOWS = {
     "negative_evidence": ("article", []),
     "model_input_bundle": ("gene", ["expression", "target_evidence"]),
 }
+TRIAL_PAGE_RECORD_BYTES = 100_000  # Leave room for execution metadata, the cursor and the receipt.
 
 
 class ResearchService:
-    def __init__(self, adapters=None, runtime=None, http=None):
+    def __init__(self, adapters=None, runtime=None, http=None, *, evidence_cache=None):
         self.extensions = ExtendedSources(http=http)
         self.adapters = adapters or SourceAdapters(self.extensions)
         self.providers = NativeProviders(self.adapters, http=http)
@@ -102,7 +112,9 @@ class ResearchService:
         from .recovery import EvidenceStore
         from .runtime import ResultCache
 
-        self.evidence = EvidenceStore(getattr(self.runtime, "cache", None) or ResultCache(),
+        if evidence_cache is None:
+            evidence_cache = getattr(self.runtime, "cache", None) or ResultCache()
+        self.evidence = EvidenceStore(evidence_cache,
                                      signing_key=self.runtime.cursors.key)
 
     async def read_evidence(self, uri, *, scope):
@@ -158,7 +170,11 @@ class ResearchService:
         identity=None,
         capture=None,
         attribution=(),
+        retain_snapshot=True,
     ):
+        from .public_release import active as public_release_active
+        from .public_release import project_hpo, project_protein_identity
+
         request_key = {
             "operation": operation,
             "params": params,
@@ -172,17 +188,31 @@ class ResearchService:
         if source == "orange-book":
             request_key["projection"] = "orange-book-official-json-v2"
         if source == "reactome":
-            request_key["projection"] = "reactome-ebi-search-v1"
+            request_key["projection"] = (
+                "reactome-canonical-record-link-v1" if operation == "get:record" else "reactome-ebi-search-v1"
+            )
+        if source in {"ema", "cancerhotspots", "gwas", "ncbi-records"}:
+            request_key["identity_contract"] = "explicit-scope-v1"
         if source == "cpic":
             request_key["projection"] = "cpic-gene-drug-discovery-v1"
         if source == "openfda" and operation == "get:label":
             request_key["projection"] = "spl-label-text-v2"
         if source in {"pmc", "europepmc"} and operation == "get:fulltext":
             request_key["projection"] = "jats-floating-table-rows-v1"
+        if source in {"pubmed", "europepmc"} and operation in {"search", "get:record"}:
+            request_key["projection"] = "qualified-article-publication-dates-v1"
+        if source == "europepmc" and public_release_active():
+            request_key["projection"] = "europepmc-public-citations-v1"
+        if source == "clinical-trials" and operation in {"search", "get:record"}:
+            request_key["projection"] = "canonical-trial-record-v1"
         if source == "alphamissense":
             request_key["projection"] = "exact-region-allele-v2"
         if source == "eve":
             request_key["projection"] = "canonical-protein-asm-v1"
+        if source == "orcid" and public_release_active():
+            # The installed index is verified before each worker serves reads
+            # from it. A cached result could bypass that verification.
+            freshness = "fresh"
         if source == "study":
             # Shared parsed inputs are checksummed by native analysis. A cached
             # final result must not bypass those checks when filesystem metadata
@@ -191,10 +221,16 @@ class ResearchService:
             request_key["study_registry"] = digest(self.extensions.studies())
         if identity:
             request_key["qualified_identity"] = (await identity())["qualified_identity"]
+
+        projection = {"uniprot": project_protein_identity, "ols": project_hpo}.get(source)
+
+        async def acquire():
+            return projection(await call())
+
         record, cached = await self.runtime.invoke(
             source,
             request_key,
-            call,
+            acquire if projection and public_release_active() else call,
             scope=scope,
             freshness=freshness,
         )
@@ -222,9 +258,10 @@ class ResearchService:
                 section.warnings.append(permission_notice)
         from .evidence import visible_payload
 
-        section.recovery = await self.evidence.publish(
-            visible_payload(record["payload"]), proof, section.recovery, scope=scope
-        )
+        if retain_snapshot:
+            section.recovery = await self.evidence.publish(
+                visible_payload(record["payload"]), proof, section.recovery, scope=scope
+            )
         return section, proof
 
     async def _safe(self, source, operation, params, call, **kwargs):
@@ -299,7 +336,7 @@ class ResearchService:
                 "canonical_route_required",
                 'Gene genetics uses get_record(entity="gene",sections=["genetics"]). Advanced genetics selects a variant, study or credible-set identity.',
             )
-        if operation not in ADVANCED.get(source, set()):
+        if operation not in self.extensions.advanced_operations(source):
             routes = []
             for kind, owner in RECORD_OWNER.items():
                 if owner == source:
@@ -318,7 +355,9 @@ class ResearchService:
             guidance = "; ".join(routes) or "Inspect the section routes in get_capabilities."
             raise ResearchError(
                 "canonical_route_required",
-                f'{source}/{operation} is not a public advanced operation. Canonical routes: {guidance}. get_capabilities(source="{source}") lists section routes and distinct advanced operations.',
+                f"The requested operation is not a public advanced operation for {source}. {guidance}",
+                correction=f'Call get_capabilities(source="{source}") for supported operation names and argument schemas.',
+                details=[{"path": "$.operation", "constraint": "registered_source_operation"}],
             )
         # NCBI common sequence aliases are deliberately absent. All three
         # sequence/repository databases use this single parameterized route.
@@ -590,7 +629,7 @@ class ResearchService:
                 "unsupported_filter", "Unsupported filters: " + ", ".join(sorted(unsupported))
             )
         if entity == "article":
-            return active, plan_sources(active)
+            return active, plan_sources(active, request.query)
         if entity == "variant":
             from .native.variants import search_filters
 
@@ -617,6 +656,31 @@ class ResearchService:
         selected = active.get("source") or SEARCH_SOURCES[entity][0]
         if selected not in SEARCH_SOURCES[entity]:
             raise ResearchError("unsupported_source", "Select one of: " + ", ".join(SEARCH_SOURCES[entity]))
+        if entity == "trial":
+            active = normalize_trial_filters(active, selected)
+        if entity == "gwas" and not (
+            active.get("trait") or active.get("gene") or re.fullmatch(r"rs\d+", request.query)
+        ):
+            from .native.gwas import trait_id
+            from .public_release import active as public_release_active
+
+            qualified = trait_id(request.query)
+            if qualified:
+                active["trait"] = qualified
+            elif public_release_active():
+                raise ResearchError(
+                    "unsupported_filter",
+                    "Public GWAS association searches require a trait, gene, or identifier.",
+                    correction=(
+                        'Set filters.trait to a Catalog trait name such as "body mass index" or '
+                        'filters.gene to a mapped gene such as "PCSK9". '
+                        "You can also use an ontology ID or dbSNP rsID as the query."
+                    ),
+                )
+            elif active.get("source") == "gwas" or active.get("p_value"):
+                active["trait"] = request.query
+            else:
+                return active, ["ols"]
         if (
             entity == "diagnostic"
             and active.get("manufacturer")
@@ -634,11 +698,14 @@ class ResearchService:
                 raise ResearchError("invalid_parameters", "Use an exact protein change.")
         return active, [selected]
 
-    async def search(self, request: SearchRequest, *, scope, _plan_only=False):
+    async def search(self, request: SearchRequest, *, scope, _plan_only=False, relation_origin=None):
+        from .public_release import active as scoped_release
+
         if request.entity == Entity.study:
             await self.extensions.initialize_studies()
         active, sources = self._search_plan(request)
         entity = request.entity.value
+        scoped_patent = entity == "patent" and scoped_release()
         query = {
             **request.model_dump(mode="json", exclude={"cursor", "freshness"}),
             "implementation": REVISION,
@@ -650,13 +717,30 @@ class ResearchService:
             query["source_projection"] = "reactome-ebi-search-v1"
         if entity == "pgx":
             query["source_projection"] = "cpic-gene-drug-discovery-v1"
+        if scoped_patent:
+            query["source_projection"] = "surechembl-grouped-metadata-v1"
+        if entity == "gwas" and sources == ["ols"]:
+            query["source_projection"] = "efo_trait_discovery"
+        exact_article = exact_article_query(request.query) if entity == "article" else None
+        if exact_article:
+            query["exact_identifier"] = {"namespace": exact_article[0], "value": exact_article[1]}
+        provider_date = entity == "article" and active.get("sort") == "date" and len(sources) == 1
+        if provider_date:
+            query["date_order_contract"] = "provider_publication_date_order"
         if "species" not in SEARCH_FILTERS.get(entity, set()):
             # The shared model's human default is not an applied filter for these entities.
             query["filters"].pop("species", None)
+        for field in ("country", "date_basis"):
+            if field not in active:
+                query["filters"].pop(field, None)
+        if entity == "trial":
+            query["filters"].update({field: active[field] for field in ("phase", "status", "country") if field in active})
+        if relation_origin is not None:
+            query["relation_origin"] = relation_origin
         offset = (
             self.runtime.cursors.decode(request.cursor, query=query, scope=scope) if request.cursor else 0
         )
-        if offset and entity in {"patent", "study"}:
+        if offset and (entity == "study" or (entity == "patent" and not scoped_patent)):
             raise ResearchError("unsupported_cursor", "This source does not expose a qualified continuation.")
         if _plan_only:
             return None
@@ -670,9 +754,7 @@ class ResearchService:
             },
         }
         if request.cursor:
-            state = await self.runtime.cache.get("page:" + digest(request.cursor))
-            if state is None:
-                raise ResearchError("expired_cursor", "Page state expired; restart the search.")
+            state = await load_continuation(self.runtime.cache, "page:" + digest(request.cursor))
             # Retained overflow can satisfy a page without invoking a provider.
             # Recheck its boundary owners before any cached records are reused.
             from .source_licensing import require_operation
@@ -729,6 +811,7 @@ class ResearchService:
                     active.get("sort") or "relevance",
                     request.limit,
                     retain_overflow=True,
+                    date_source=sources[0] if len(sources) == 1 else None,
                 )
                 if entity == "article"
                 else rank_trials(rows, request.query)
@@ -788,7 +871,7 @@ class ResearchService:
                     entity,
                     source,
                     request.query,
-                    active,
+                    {**active, "_provider_date_order": True} if provider_date else active,
                     acquisition_limit,
                     position["offset"],
                     **({"continuation": continuation} if continuation is not None else {}),
@@ -893,10 +976,26 @@ class ResearchService:
                 position["coverage"] = coverage[source]
         unique = eligible_rows()
         delivered, pending = unique[: request.limit], unique[request.limit :]
+        byte_limited = oversized_trial = False
+        if entity == "trial" and request.output == "full" and delivered:
+            record_budget = TRIAL_PAGE_RECORD_BYTES - len(
+                json.dumps([p.model_dump(mode="json") for p in proofs.values()], ensure_ascii=False).encode()
+            )
+            for index, row in enumerate(delivered):
+                record_budget -= len(json.dumps(row, ensure_ascii=False).encode()) + 2
+                if record_budget < 0:
+                    # Deliver one summary when even one full record cannot fit.
+                    # Its original view remains eligible for evidence recovery.
+                    oversized_trial = index == 0
+                    keep = max(index, 1)
+                    byte_limited = True
+                    delivered, pending = delivered[:keep], delivered[keep:] + pending
+                    break
         for row in delivered:
             seen.update(row_keys(row))
         cursor = None
         warnings = []
+        continuation_failed = False
         more = pending or any(
             not p["exhausted"] and p["offset"] < 1000 and p["pages"] < 500 for p in positions.values()
         )
@@ -905,27 +1004,38 @@ class ResearchService:
             pending_proofs = {key for row in pending for key in row.get("evidence_ids", [])} | {
                 key for section in sections.values() for key in section.evidence_ids
             }
-            saved = await self.runtime.cache.put(
-                "page:" + digest(cursor),
-                {
-                    "seen": sorted(seen),
-                    "pending": pending,
-                    "providers": positions,
-                    "sections": {
-                        s: Section(
-                            outcome=v.outcome, error=v.error, warnings=v.warnings, evidence_ids=v.evidence_ids
-                        ).model_dump(mode="json")
-                        for s, v in sections.items()
-                    },
-                    "evidence": [
-                        p.model_dump(mode="json") for key, p in proofs.items() if key in pending_proofs
-                    ],
+            next_state = {
+                "seen": sorted(seen),
+                "pending": pending,
+                "providers": positions,
+                "sections": {
+                    s: Section(
+                        outcome=v.outcome, error=v.error, warnings=v.warnings, evidence_ids=v.evidence_ids
+                    ).model_dump(mode="json")
+                    for s, v in sections.items()
                 },
-                3600,
-            )
-            if saved is False:
+                "evidence": [p.model_dump(mode="json") for key, p in proofs.items() if key in pending_proofs],
+            }
+            try:
+                saved = await store_continuation(
+                    self.runtime.cache, "page:" + digest(cursor), next_state, split_overflow=entity == "trial",
+                )
+            except ResearchError as exc:
+                if entity != "trial" or exc.code != "cache_unavailable":
+                    raise
+                saved = False
+                warnings.append(
+                    "Continuation storage is unavailable; restart the search later. Coverage is incomplete."
+                )
+            else:
+                if not saved:
+                    warnings.append(
+                        "Continuation state exceeded its storage budget; refine the search. Coverage is incomplete."
+                    )
+            # A lost cursor leaves known source results unreachable, never exhausted.
+            if not saved:
                 cursor = None
-                warnings.append("Continuation state exceeded its storage budget; refine the search.")
+                continuation_failed = True
         retrieval_limited = any(
             not p["exhausted"] and (p["offset"] >= 1000 or p["pages"] >= 500) for p in positions.values()
         )
@@ -943,7 +1053,11 @@ class ResearchService:
                 warnings.append(
                     f"{source} reports more results than its accessible continuation exposes; refine the query. Coverage is incomplete."
                 )
-        if cursor and len(delivered) < request.limit:
+        if byte_limited:
+            warnings.append(
+                "The full-output byte budget limited this page. Continue with next_cursor when available."
+            )
+        elif cursor and len(delivered) < request.limit:
             warnings.append(
                 "The scan budget ended before a full eligible page; continue with next_cursor. This is not evidence of absence."
             )
@@ -959,6 +1073,15 @@ class ResearchService:
             "source_participation": {s: v.outcome for s, v in sections.items()},
             "pagination": "provider continuation with retained overflow; at most three windows per source/request",
             "source_pagination": coverage,
+            **({"date_filter_basis": {
+                source: date_filter_basis(source, active) for source in sources
+                if date_filter_basis(source, active)
+            }} if entity == "article" and (active.get("date_from") or active.get("date_to")) else {}),
+            **({"date_sort_rule": (
+                "selected_provider_publication_date_order" if len(sources) == 1
+                else "earliest_reported_publication_date_across_fetched_windows"
+            )} if entity == "article" and active.get("sort") == "date" else {}),
+            **({"country_filter_scope": "At least one listed study location is in the requested country. Overall recruitment status does not establish site recruitment."} if entity == "trial" and active.get("country") else {}),
             "sort_scope": "federated_windows"
             if len(sources) > 1
             else "window"
@@ -969,7 +1092,7 @@ class ResearchService:
                 and active.get("ranking_mode", "hybrid") != "provider"
             )
             else next(iter(coverage.values()), {}).get("sort_scope", "not_established"),
-            "ranking": active.get(
+            "ranking": "provider" if provider_date else active.get(
                 "ranking_mode",
                 "hybrid"
                 if entity == "article"
@@ -988,17 +1111,21 @@ class ResearchService:
         visible = [{k: v for k, v in row.items() if k != "_provider_ranks"} for row in delivered]
         original = visible
         cut = False
-        if request.output == "summary":
+        if request.output == "summary" or oversized_trial:
             visible, cut = summarize_records(visible)
         if any(row.get("date_validation", {}).get("status") == "future_dated" for row in visible):
             warnings.append(
                 "Some provider publication dates are in the future; inspect date_validation. These can be scheduled issue dates and do not confirm publication."
             )
+        outcome = self._outcome(sections.values())
+        if outcome in {"data", "empty"}:
+            if continuation_failed or (not delivered and (cursor or retrieval_limited)):
+                outcome = "partial"
+            elif not delivered:
+                outcome = "empty"
         result = ResearchResult(
             entity=request.entity,
-            outcome=("partial" if cursor or retrieval_limited else "empty")
-            if not delivered and all(v.outcome in {"data", "empty"} for v in sections.values())
-            else self._outcome(sections.values()),
+            outcome=outcome,
             records=visible,
             sections={
                 s: Section(outcome=v.outcome, error=v.error, warnings=v.warnings, evidence_ids=v.evidence_ids)
@@ -1006,8 +1133,24 @@ class ResearchService:
             },
             provenance=list(proofs.values()),
             next_cursor=cursor,
+            next_actions=[
+                {
+                    "tool": "relate" if relation_origin else "search",
+                    "arguments": {
+                        **(relation_origin or {
+                            "entity": entity, "query": request.query, "limit": request.limit,
+                            "output": request.output, "filters": {
+                                key: value for key, value in query["filters"].items()
+                                if key in SEARCH_FILTERS[entity] and value not in (None, [])
+                            },
+                        }),
+                        "cursor": cursor,
+                    },
+                },
+            ] if cursor else [],
             truncated=cut
-            or len(unique) > request.limit
+            or bool(pending)
+            or continuation_failed
             or retrieval_limited
             or any(s.truncated for s in sections.values()),
             query=query,
@@ -1020,6 +1163,20 @@ class ResearchService:
                 "recovery": "composed_recovery",
                 "interpretation": "Bounded excerpts; omitted fields and items are not absence.",
             }
+        if entity == "gwas" and sources == ["ols"]:
+            result.warnings.append("Ontology results are trait candidates. Use a trait-ID action to retrieve GWAS Catalog associations.")
+            result.next_actions.extend(
+                {
+                    "tool": "search",
+                    "arguments": {
+                        "entity": "gwas", "query": row["label"], "limit": request.limit,
+                        "filters": {**active, "trait": row["id"]}, "output": request.output,
+                    },
+                }
+                for row in visible[:5]
+            )
+            if len([row for row in visible if row.get("match_scope") in {"preferred_label", "ontology_synonym"}]) > 1:
+                result.outcome = "ambiguous"
         return result
 
     def _sections(self, entity):
@@ -1048,7 +1205,7 @@ class ResearchService:
         if request.assembly and entity != "variant":
             raise ResearchError("invalid_assembly", "Assembly applies to variant coordinates only.")
         if entity == "variant":
-            self.providers.variants.validate(request.id, request.assembly)
+            self.providers.variants.validate(request.id, request.assembly, require_assembly=True)
         if entity == "protein" and "domains" in names:
             from .native.interpro import accession
 
@@ -1181,10 +1338,20 @@ class ResearchService:
                 except ValidationError:
                     raise invalid_parameters() from None
         owners = {}
+        from .public_release import active as scoped_release
+        from .source_licensing import operation_allowed
+
         for name in names:
             source = RECORD_OWNER[entity] if name == "record" else SECTIONS[entity][name]
             dependencies = set()
             alternatives = SECTION_ALTERNATIVES.get(entity, {}).get(name, [])
+            if (
+                not request.sources and scoped_release() and alternatives
+                and not operation_allowed(source, "get:" + name)
+            ):
+                choices = [item for item in alternatives if operation_allowed(item, "get:" + name)]
+                if len(choices) == 1:
+                    source = choices[0]
             if request.sources and alternatives:
                 chosen = set(request.sources) & set(alternatives)
                 if len(chosen) > 1:
@@ -1199,24 +1366,29 @@ class ResearchService:
             if name == "record" and entity == "article":
                 kind, _ = article_id(request.id)
                 source = (
-                    "pubmed" if kind == "pmid" else "europepmc"
+                    "pubmed" if kind in {"pmid", "doi"} else "europepmc"
                 )
                 if request.sources:
                     if len(request.sources) != 1 and names == ["record"]:
                         raise ResearchError("invalid_parameters", "One source owns an article record read.")
                     if len(request.sources) == 1:
                         source = request.sources[0]
-                    if source not in {"pubmed", "europepmc"}:
+                    literature_sources = {"pubmed", "europepmc", "pmc"} if scoped_release() else {"pubmed", "europepmc"}
+                    if source not in literature_sources:
                         raise ResearchError(
                             "unsupported_source",
-                            "Article records support pubmed or europepmc.",
+                            "Article records support " + ", ".join(sorted(literature_sources)) + ".",
                         )
+                    if source == "pmc" and kind != "pmcid":
+                        raise ResearchError("invalid_identifier", "Use the article's PMC accession for PMC citation metadata.")
             if name == "record" and entity == "author":
                 source = ("orcid" if request.id.startswith("orcid:") else
                           "openalex")
             if name == "record" and entity == "patent":
                 source = "patents"
             dependencies = SECTION_DEPENDENCIES.get((entity, name), set())
+            if entity == "drug" and name in DRUG_INGREDIENT_SECTIONS and CHEMBL_ID.fullmatch(request.id):
+                dependencies = dependencies | {"chembl"}
             if (entity == "article" and name in {"fulltext", "assets"} and source == "pmc"
                     and article_id(request.id)[0] != "pmcid"):
                 dependencies = dependencies | {"pubmed"}
@@ -1384,8 +1556,40 @@ class ResearchService:
 
         captured = {}
 
+        async def acquire_drug_identity():
+            return await self._safe(
+                "chembl", "get_compound_details", {"chembl_id": request.id.upper(), "projection": "ingredient-v1"},
+                lambda: self.providers.drug_ingredient(request.id),
+                scope=scope, freshness=request.freshness, record_id=request.id.upper(),
+                retain_snapshot=False,
+            )
+
+        drug_identity = None
+        if any("chembl" in dependencies for _, dependencies in owners.values()) and request.entity == Entity.drug:
+            drug_identity = asyncio.create_task(acquire_drug_identity())
+            context["drug_ingredient"] = drug_identity
+
         async def run(name, owner):
             source, dependencies = owner
+            acquisition_id = request.id
+            acquisition_params = request.model_dump(mode="json")
+            if drug_identity is not None and "chembl" in dependencies:
+                mapping, proof = await asyncio.shield(drug_identity)
+                if not proof or mapping.outcome != "data":
+                    return name, (mapping.model_copy(deep=True), None)
+                acquisition_id = mapping.data["ingredient_name"]
+                acquisition_params["ingredient_mapping"] = mapping.data
+            can_fallback = (
+                request.entity == Entity.article
+                and name in {"fulltext", "assets"}
+                and source == "europepmc"
+                and not request.sources
+            )
+            known_pmcid = can_fallback and article_id(request.id)[0] == "pmcid"
+            doi_fallback = (
+                request.entity == Entity.article and name == "record" and source == "pubmed"
+                and not request.sources and article_id(request.id)[0] == "doi"
+            )
             fn = (
                 (
                     lambda: self.providers.record(
@@ -1400,50 +1604,70 @@ class ResearchService:
                 if name == "record"
                 else (
                     lambda: self.providers.section(
-                        request.entity.value, request.id, name, execution_request, context, source=source
+                        request.entity.value, acquisition_id, name, execution_request, context, source=source
                     )
                 )
             )
-            result = await self._safe(
-                source,
-                "get:" + name,
-                request.model_dump(mode="json"),
-                fn,
-                scope=scope,
-                freshness=request.freshness,
-                record_id=request.id,
-                identity=(
-                    lambda: self.providers.record(
-                        "gene", request.id, species=request.species, context=context
+            # Keep enough of the request budget for the existing exact PMCID fallback.
+            with deadline_share(0.7) if known_pmcid or doi_fallback else nullcontext():
+                result = await self._safe(
+                    source,
+                    "get:" + name,
+                    acquisition_params,
+                    fn,
+                    scope=scope,
+                    freshness=request.freshness,
+                    record_id=request.id,
+                    identity=(
+                        lambda: self.providers.record(
+                            "gene", request.id, species=request.species, context=context
+                        )
                     )
+                    if needs_gene and (source == "mygene" or "mygene" in dependencies)
+                    else None,
+                    version=request.source_versions.get(source) or ("gtex_v10" if source == "gtex" else None),
+                    capture=lambda payload: captured.setdefault(name, payload),
+                    attribution=dependencies,
                 )
-                if needs_gene and (source == "mygene" or "mygene" in dependencies)
-                else None,
-                version=request.source_versions.get(source) or ("gtex_v10" if source == "gtex" else None),
-                capture=lambda payload: captured.setdefault(name, payload),
-                attribution=dependencies,
-            )
+            if doi_fallback and (result[0].outcome == "empty" or (
+                result[0].error and result[0].error.get("code") in {
+                    "source_unavailable", "source_not_found", "operation_timeout", "source_timeout", "source_rate_limited",
+                }
+            )):
+                first_section, first_proof = result
+                alternative = await self._safe(
+                    "europepmc", "get:record", acquisition_params,
+                    lambda: self.providers.record("article", request.id, source="europepmc"),
+                    scope=scope, freshness=request.freshness, record_id=request.id,
+                    capture=lambda payload: captured.setdefault(name, payload),
+                )
+                failure = (first_section.error or {}).get("code", first_section.outcome)
+                second_section = alternative[0]
+                if first_section.error and second_section.outcome == "empty":
+                    first_section.warnings.append("Europe PMC returned an empty exact result; PubMed remained unavailable.")
+                else:
+                    result = alternative
+                    second_section.warnings.append(f"PubMed exact acquisition returned {failure}; attempted Europe PMC.")
+                if first_proof:
+                    captured["article_fallback_proof"] = first_proof
             # Fail over only unconstrained article-content reads. The replacement
             # gets its own source gate, cache entry, evidence and provenance.
             if (
-                request.entity == Entity.article
-                and name in {"fulltext", "assets"}
-                and source == "europepmc"
-                and not request.sources
+                can_fallback
                 and result[0].error
                 and result[0].error.get("code") in {"source_unavailable", "source_not_found", "operation_timeout"}
             ):
                 original_code = result[0].error["code"]
-                fallback_dependencies = {"pubmed"} if article_id(request.id)[0] != "pmcid" else set()
-                result = await self._safe(
-                    "pmc", "get:" + name, request.model_dump(mode="json"),
-                    lambda: self.providers.section(
-                        "article", request.id, name, execution_request, context, source="pmc"
-                    ),
-                    scope=scope, freshness=request.freshness, record_id=request.id,
-                    capture=lambda payload: captured.setdefault(name, payload),
-                    attribution=fallback_dependencies,
-                )
+                with deadline_share(0.9, max_reserve=1) if known_pmcid else nullcontext():
+                    result = await self._safe(
+                        "pmc", "get:" + name, request.model_dump(mode="json"),
+                        lambda: self.providers.section(
+                            "article", request.id, name, execution_request, context, source="pmc"
+                        ),
+                        scope=scope, freshness=request.freshness, record_id=request.id,
+                        capture=lambda payload: captured.setdefault(name, payload),
+                        attribution=set() if known_pmcid else {"pubmed"},
+                    )
                 result[0].warnings.append(
                     f"Europe PMC acquisition failed ({original_code}); attempted NCBI PMC instead."
                 )
@@ -1480,6 +1704,11 @@ class ResearchService:
                 await asyncio.gather(*tasks, return_exceptions=True)
         sections = {n: s for n, (s, _) in results}
         qualified = None
+        drug_proof = None
+        if drug_identity is not None and not drug_identity.cancelled():
+            mapping, drug_proof = drug_identity.result()
+            if mapping.outcome == "data":
+                qualified = mapping.data
         if needs_gene:
             task = context[identity_key]
             if not task.cancelled() and task.exception() is None:
@@ -1490,6 +1719,20 @@ class ResearchService:
             if proof is not None:
                 source = proof.source
             payload = captured.get(name)
+            if (sections[name].error or {}).get("retryable"):
+                arguments = {
+                    "entity": request.entity.value, "id": request.id, "sections": [name],
+                    "species": request.species, "freshness": "fresh",
+                    "section_parameters": {name: request.section_parameters[name]} if name in request.section_parameters else {},
+                }
+                if request.assembly:
+                    arguments["assembly"] = request.assembly
+                if source in request.source_versions:
+                    arguments["source_versions"] = {source: request.source_versions[source]}
+                if request.sources:
+                    owner, dependencies = owners[name]
+                    arguments["sources"] = [owner, *dependencies]
+                actions.append({"tool": "get", "arguments": arguments})
             if name == "fulltext" and isinstance(payload, dict) and payload.get("truncated") is True:
                 sections[name].truncated = True
                 parameters = request.section_parameters.get(name, {})
@@ -1610,7 +1853,9 @@ class ResearchService:
             entity=request.entity,
             outcome=self._outcome(sections.values()),
             sections=sections,
-            provenance=[p for _, (_, p) in results if p] + ([disease_proof] if disease_proof else []),
+            provenance=[p for _, (_, p) in results if p] + [
+                p for p in (disease_proof, drug_proof, captured.get("article_fallback_proof")) if p
+            ],
             truncated=any(s.truncated for s in sections.values()),
             next_actions=actions,
             query={
@@ -1625,11 +1870,15 @@ class ResearchService:
     async def resolve(self, query, *, entity=None, species=9606, assembly=None, scope, _plan_only=False):
         if not query.strip() or len(query) > 512:
             raise ResearchError("invalid_identifier", "Use a bounded nonempty identifier.")
+        from .native.gwas import STUDY_ID
+
         if entity is None:
-            if re.fullmatch(r"(?:rs\d+|.+ [A-Z][0-9]+[A-Z*]|chr.+:.+:.+:.+)", query):
+            if re.fullmatch(r"(?:rs\d+|.+ [A-Z][0-9]+[A-Z*]|(?:chr)?(?:\d+|X|Y|M):[^:]+:[^:]+:[^:]+)", query):
                 entity = Entity.variant
-            elif query.startswith(("PMC", "10.")):
+            elif exact_article_query(query):
                 entity = Entity.article
+            elif STUDY_ID.fullmatch(query):
+                entity = Entity.gwas
             elif re.fullmatch(r"NCT\d{8}", query):
                 entity = Entity.trial
             elif query.startswith("HP:"):
@@ -1670,6 +1919,8 @@ class ResearchService:
             raise ResearchError("unsupported_species", "This entity has no nonhuman species scope.")
         if entity in {Entity.variant, Entity.article, Entity.trial, Entity.pathway} or (
             entity == Entity.phenotype and query.startswith("HP:")
+        ) or (
+            entity == Entity.gwas and (STUDY_ID.fullmatch(query) or re.fullmatch(r"[1-9]\d*", query))
         ):
             return await self.get(
                 GetRequest(entity=entity, id=query, species=species, assembly=assembly),
@@ -1771,6 +2022,7 @@ class ResearchService:
             lambda: self.providers.ncbi_summary("taxonomy", f"{species}[uid]", limit=1),
             scope=scope,
             record_id=str(species),
+            retain_snapshot=False,
         )
         rows = records_from(section.data)
         if section.outcome != "data" or len(rows) != 1 or str(rows[0].get("uid")) != str(species):
@@ -1794,11 +2046,17 @@ class ResearchService:
             scope=scope,
             freshness=freshness,
             record_id=value,
+            retain_snapshot=False,
         )
 
     async def relate(
-        self, entity, id, relation, *, scope, limit=10, species=9606, assembly=None, _plan_only=False
+        self, entity, id, relation, *, scope, limit=10, species=9606, assembly=None, cursor=None, _plan_only=False
     ):
+        from .public_release import RELATIONS as PUBLIC_RELATIONS
+        from .public_release import active, gated
+
+        if active() and relation not in PUBLIC_RELATIONS.get(entity.value, ()):
+            raise gated()
         if relation in self._sections(entity.value):
             raise ResearchError(
                 "canonical_route_required",
@@ -1811,6 +2069,8 @@ class ResearchService:
                 + (", ".join(RELATIONS.get(entity.value, [])) or "none")
                 + f'. Inspect get_capabilities(entity="{entity.value}").',
             )
+        if cursor and entity not in {Entity.gene, Entity.drug, Entity.disease}:
+            raise ResearchError("unsupported_cursor", "Use a continuation supplied by this relationship.")
         if not 1 <= limit <= 25 or not id or len(id) > 512:
             raise ResearchError("invalid_parameters", "Invalid bounded relation request.")
         if assembly and entity != Entity.variant:
@@ -1821,7 +2081,7 @@ class ResearchService:
                 "Nonhuman gene discovery supports articles; clinical trials concern human participants.",
             )
         if entity == Entity.variant:
-            self.providers.variants.validate(id, assembly)
+            self.providers.variants.validate(id, assembly, require_assembly=True)
         if entity == Entity.article:
             if relation == "recommendations" and (id.startswith(("openalex:", "https://openalex.org/")) or re.fullmatch(r"W\d+", id)):
                 from .native.openalex import identity
@@ -1840,6 +2100,7 @@ class ResearchService:
                     lambda: self.providers.gene(id, species),
                     scope=scope,
                     record_id=id,
+                    retain_snapshot=False,
                 )
                 if section.outcome != "data":
                     return ResearchResult(
@@ -1866,11 +2127,23 @@ class ResearchService:
                 identity = section.data
                 query = identity["label"]
                 proofs = [proof] if proof else []
+            elif CHEMBL_ID.fullmatch(id):
+                section, proof = await self._safe(
+                    "chembl", "get_compound_details", {"chembl_id": id.upper(), "projection": "ingredient-v1"},
+                    lambda: self.providers.drug_ingredient(id), scope=scope, record_id=id.upper(), retain_snapshot=False,
+                )
+                if section.outcome != "data":
+                    return ResearchResult(entity=entity, outcome=section.outcome, sections={"identity": section})
+                identity = section.data
+                query = identity["ingredient_name"]
+                proofs = [proof] if proof else []
             result = await self.search(
                 SearchRequest(
-                    entity="article" if relation == "articles" else "trial", query=query, limit=limit
+                    entity="article" if relation == "articles" else "trial", query=query, limit=limit,
+                    cursor=cursor,
                 ),
                 scope=scope,
+                relation_origin={"entity": entity.value, "id": id, "relation": relation, "limit": limit, "species": species},
             )
             result.provenance.extend(proofs)
             result.query.update(
@@ -1880,7 +2153,7 @@ class ResearchService:
             if identity:
                 result.query["qualified_identity"] = identity
                 result.query["execution"]["identity_dependencies"] = [
-                    "mydisease" if entity == Entity.disease else "mygene",
+                    {Entity.disease: "mydisease", Entity.drug: "chembl", Entity.gene: "mygene"}[entity],
                     *(["ncbi"] if species != 9606 else []),
                 ]
             result.warnings.append(
@@ -1914,23 +2187,41 @@ class ResearchService:
             source = "myvariant" if relation == "structure" else "pubmed"
             fn = lambda: self._variant_relation(id, relation, limit, assembly)
         captured = {}
-        section, proof = await self._safe(
-            source,
-            "relate",
-            {
-                "entity": entity.value,
-                "id": id,
-                "relation": relation,
-                "limit": limit,
-                "species": species,
-                "assembly": assembly,
-            },
-            fn,
-            scope=scope,
-            record_id=id,
-            capture=lambda payload: captured.setdefault("payload", payload),
-            attribution=("europepmc",) if source == "openalex" and id.upper().startswith("PMC") else (),
+        params = {
+            "entity": entity.value, "id": id, "relation": relation, "limit": limit,
+            "species": species, "assembly": assembly,
+        }
+        references_fallback = (
+            entity == Entity.article and relation == "references" and article_id(id)[0] in {"pmid", "doi"}
+            and self.source_availability("openalex")[0]
         )
+        with deadline_share(0.2) if references_fallback else nullcontext():
+            section, proof = await self._safe(
+                source,
+                "relate:" + relation,
+                params,
+                fn,
+                scope=scope,
+                record_id=id,
+                capture=lambda payload: captured.setdefault("payload", payload),
+                attribution=("europepmc",) if source == "openalex" and id.upper().startswith("PMC") else (),
+            )
+        attempts = {source: {"outcome": section.outcome, **({"error": section.error} if section.error else {})}}
+        proofs = [proof] if proof else []
+        if references_fallback and section.outcome in {"unavailable", "error"}:
+            replacement, proof = await self._safe(
+                "openalex", "relate:references", params, lambda: self.providers.openalex.references(id, limit),
+                scope=scope, record_id=id,
+            )
+            attempts["openalex"] = {
+                "outcome": replacement.outcome,
+                **({"error": replacement.error} if replacement.error else {}),
+            }
+            if proof:
+                proofs.append(proof)
+            if replacement.outcome in {"data", "partial"}:
+                section = replacement
+            section.warnings.append("Europe PMC could not return references. Consult the recorded OpenAlex attempt and its source-specific coverage.")
         actions = []
         continuation = (
             captured.get("payload", {}).get("_interpro_continuation")
@@ -1950,18 +2241,24 @@ class ResearchService:
             section.data["interpro_coverage"]["continuation_status"] = continuation["coverage"].get(
                 "continuation_status"
             )
+        if (section.error or {}).get("retryable"):
+            arguments = {"entity": entity.value, "id": id, "relation": relation, "limit": limit, "species": species}
+            if assembly:
+                arguments["assembly"] = assembly
+            actions.append({"tool": "relate", "arguments": arguments})
         return ResearchResult(
             entity=entity,
             outcome=section.outcome,
             sections={relation: section},
             next_actions=actions,
-            provenance=[proof] if proof else [],
+            provenance=proofs,
             query={
                 "entity": entity.value,
                 "id": id,
                 "relation": relation,
                 "species": species,
                 "assembly": assembly,
+                "source_attempts": attempts,
             },
         )
 
@@ -2025,6 +2322,11 @@ class ResearchService:
         assembly: str | None = None,
         _plan_only=False,
     ):
+        from .public_release import WORKFLOWS as PUBLIC_WORKFLOWS
+        from .public_release import active, gated
+
+        if active() and workflow not in PUBLIC_WORKFLOWS:
+            raise gated()
         if workflow not in WORKFLOWS:
             raise ResearchError("unknown_workflow", "Inspect get_capabilities for supported research workflows.")
         entity, defaults = WORKFLOWS[workflow]
@@ -2080,22 +2382,9 @@ class ResearchService:
                 )
                 return candidates
             focus = exact[0].get("stId") or exact[0].get("id")
-        if _plan_only:
-            if workflow != "negative_evidence":
-                await self.get(
-                    GetRequest(
-                        entity=entity,
-                        id=focus,
-                        sections=sections if sections is not None else defaults,
-                        section_parameters=section_parameters or {},
-                        species=species,
-                        assembly=assembly,
-                    ),
-                    scope=scope,
-                    _plan_only=True,
-                )
-            return None
         if workflow == "negative_evidence":
+            if _plan_only:
+                return None
             result = await self.search(SearchRequest(entity="article", query=focus, limit=10), scope=scope)
             result.query.update(
                 workflow=workflow, coverage="One bounded federated literature search", universal_absence=False
@@ -2112,7 +2401,22 @@ class ResearchService:
             species=species,
             assembly=assembly,
         )
+        coverage_limits = []
+        if sections is None and active() and workflow in {"variant_dossier", "drug_review"}:
+            from .public_release import source_enabled
+            from .source_licensing import operation_allowed
+
+            for name, (owner, dependencies) in self._get_plan(request).items():
+                if name not in request.section_parameters and (
+                    not operation_allowed(owner, "get:" + name)
+                    or any(not source_enabled(source) for source in dependencies)
+                ):
+                    coverage_limits.append(name)
+            if 0 < len(coverage_limits) < len(defaults):
+                request = request.model_copy(update={"sections": [name for name in defaults if name not in coverage_limits]})
         await self.get(request, scope=scope, _plan_only=True)
+        if _plan_only:
+            return None
         identity, identity_proof = None, None
         if entity == "gene":
             identity_section, identity_proof = await self._safe(
@@ -2122,6 +2426,7 @@ class ResearchService:
                 lambda: self.providers.gene(focus, species),
                 scope=scope,
                 record_id=focus,
+                retain_snapshot=False,
             )
             if identity_section.outcome != "data":
                 return ResearchResult(
@@ -2131,7 +2436,13 @@ class ResearchService:
                     query={"workflow": workflow, "focus": focus, "species": species},
                 )
             identity = identity_section.data["qualified_identity"]
-        result = await self.get(request, scope=scope)
+        # Provider reads return typed timeouts before optional work or dispatch
+        # finalization can consume the outer deadline.
+        with deadline_share(0.7):
+            result = await self.get(request, scope=scope)
+        if coverage_limits:
+            result.query["coverage_limits"] = coverage_limits
+            result.warnings.append("Default sections outside public scope: " + ", ".join(coverage_limits) + ".")
         if entity == "pathway":
             pathway_identity, pathway_proof = await self._safe(
                 "reactome",
@@ -2140,6 +2451,7 @@ class ResearchService:
                 lambda: self.providers.record("pathway", focus),
                 scope=scope,
                 record_id=focus,
+                retain_snapshot=False,
             )
             if pathway_proof:
                 result.provenance.append(pathway_proof)
@@ -2150,130 +2462,173 @@ class ResearchService:
             else:
                 paper_focus = requested_focus
         else:
-            paper_focus = focus
+            paper_focus = result.query.get("qualified_identity", {}).get("ingredient_name", focus) if entity == "drug" else focus
         if identity_proof and identity_proof.evidence_id not in {p.evidence_id for p in result.provenance}:
             result.provenance.append(identity_proof)
         if identity:
             result.query["qualified_identity"] = identity
+        has_related = workflow in {"variant_dossier", "drug_review", "disease_landscape"}
+        if has_related and active():
+            from .public_release import RELATIONS as PUBLIC_RELATIONS
+
+            related_relation = "articles" if entity == "variant" else "trials"
+            if related_relation not in PUBLIC_RELATIONS.get(entity, ()):
+                has_related = False
+                result.query.setdefault("coverage_limits", []).append(f"related_{related_relation}")
+                result.warnings.append(
+                    f"Related {related_relation} are outside this dossier's public scope. "
+                    "Use the corresponding search tool for separate discovery."
+                )
+        paper_query = None
         try:
-            disease_identity = None
-            if entity == "disease":
-                disease_section, disease_proof = await self._disease_discovery(focus, scope=scope)
-                if disease_proof:
-                    result.provenance.append(disease_proof)
-                if disease_section.outcome != "data":
-                    raise ResearchError(
-                        "unresolved_identity",
-                        "Disease literature discovery requires an exact preferred label.",
-                    )
-                disease_identity = disease_section.data
-                if disease_identity.get("obsolete"):
-                    result.warnings.append("Disease identifier is obsolete; no association or literature absence can be inferred.")
-                    return result
-                paper_focus = disease_identity["label"]
-                result.query["qualified_identity"] = disease_identity
-            paper_query, taxon_proof = (
-                await self._gene_discovery_text(identity, scope=scope) if identity else (paper_focus, None)
-            )
-            if assembly:
-                paper_query += ' AND "' + assembly.upper().replace("GRCH", "GRCh") + '"'
-            papers = await self.search(
-                SearchRequest(
-                    entity="article",
-                    query=paper_query,
-                    limit=5,
-                    output="full" if entity == "pathway" else "summary",
-                ),
-                scope=scope,
-            )
-            if entity == "pathway":
-                from .native.literature import focus_matches
+            async with optional_acquisition_budget(0.65 if has_related else 1):
+                disease_identity = None
+                if entity == "disease":
+                    disease_section, disease_proof = await self._disease_discovery(focus, scope=scope)
+                    if disease_proof:
+                        result.provenance.append(disease_proof)
+                    if disease_section.outcome != "data":
+                        raise ResearchError(
+                            "unresolved_identity",
+                            "Disease literature discovery requires an exact preferred label.",
+                        )
+                    disease_identity = disease_section.data
+                    if disease_identity.get("obsolete"):
+                        result.warnings.append("Disease identifier is obsolete; no association or literature absence can be inferred.")
+                        return result
+                    paper_focus = disease_identity["label"]
+                    result.query["qualified_identity"] = disease_identity
+                paper_query, taxon_proof = (
+                    await self._gene_discovery_text(identity, scope=scope) if identity else (paper_focus, None)
+                )
+                if assembly:
+                    paper_query += ' AND "' + assembly.upper().replace("GRCH", "GRCh") + '"'
+                papers = await self.search(
+                    SearchRequest(
+                        entity="article",
+                        query=paper_query,
+                        limit=5,
+                        output="full" if entity == "pathway" else "summary",
+                    ),
+                    scope=scope,
+                )
+                if entity == "pathway":
+                    from .native.literature import focus_matches
 
-                acquired = (papers._omitted_evidence or {}).get("records", papers.records)
-                before = len(acquired)
-                papers.records = [r for r in acquired if focus_matches(r, paper_focus)]
-                # Rebuild record recovery from the scientifically filtered window.
-                # The search envelope may have omitted rows before this predicate.
-                papers._omitted_evidence = None
-                omissions = papers.query.get("output_omissions", {})
-                for key in ("records_before_budget", "records_removed", "scope", "recovery"):
-                    omissions.pop(key, None)
-                papers.query["relevance_filter"] = {
-                    "policy": "Exact pathway phrase in title, or phrase plus mechanistic context in abstract",
-                    "filtered_weak_comentions": before - len(papers.records),
-                    "scope": "Fetched candidate window only; no exhaustive absence claim.",
-                }
-                if not papers.records and before:
-                    papers.outcome = "partial"
-                    papers.warnings.append(
-                        "All fetched literature candidates were weak co-mentions; refine the query or continue the candidate search."
-                    )
-                from .summaries import summarize_records
-
-                original = papers.records
-                papers.records, cut = summarize_records(original)
-                if cut:
-                    papers.truncated = True
-                    papers._omitted_evidence = {"records": original}
-                    papers.query.setdefault("output_omissions", {})["summary"] = {
-                        "record_count": len(papers.records),
-                        "recovery": "composed_recovery",
-                        "interpretation": "Bounded excerpts; omitted fields and items are not absence.",
+                    acquired = (papers._omitted_evidence or {}).get("records", papers.records)
+                    before = len(acquired)
+                    papers.records = [r for r in acquired if focus_matches(r, paper_focus)]
+                    # Rebuild record recovery from the scientifically filtered window.
+                    # The search envelope may have omitted rows before this predicate.
+                    papers._omitted_evidence = None
+                    omissions = papers.query.get("output_omissions", {})
+                    for key in ("records_before_budget", "records_removed", "scope", "recovery"):
+                        omissions.pop(key, None)
+                    papers.query["relevance_filter"] = {
+                        "policy": "Exact pathway phrase in title, or phrase plus mechanistic context in abstract",
+                        "filtered_weak_comentions": before - len(papers.records),
+                        "scope": "Fetched candidate window only; no exhaustive absence claim.",
                     }
-            papers.query["relationship_evidence"] = "discovery"
-            papers.query["scientific_scope"] = {
-                "entity": entity,
-                "id": focus,
-                "species": species,
-                "assembly": assembly,
-            }
-            if identity:
-                papers.query["qualified_identity"] = identity
-                papers.query["execution"]["identity_dependencies"] = [
-                    "mygene",
-                    *(["ncbi"] if species != 9606 else []),
-                ]
-            if disease_identity:
-                papers.query["qualified_identity"] = disease_identity
-                papers.query["execution"]["identity_dependencies"] = ["mydisease"]
-            papers.warnings.append(
-                "Name-based co-mention search is discovery, not proof of a biological relationship. Verify identity, species and experimental context in each record."
-            )
-            if taxon_proof:
-                papers.provenance.append(taxon_proof)
-            result.sections["literature"] = await compose_evidence(
-                papers, store=self.evidence, scope=scope, operation="search_literature"
-            )
-            result.provenance.extend(papers.provenance)
-            result.truncated |= papers.truncated
-        except (ResearchError, TimeoutError):
+                    if not papers.records and before:
+                        papers.outcome = "partial"
+                        papers.warnings.append(
+                            "All fetched literature candidates were weak co-mentions; refine the query or continue the candidate search."
+                        )
+                    from .summaries import summarize_records
+
+                    original = papers.records
+                    papers.records, cut = summarize_records(original)
+                    if cut:
+                        papers.truncated = True
+                        papers._omitted_evidence = {"records": original}
+                        papers.query.setdefault("output_omissions", {})["summary"] = {
+                            "record_count": len(papers.records),
+                            "recovery": "composed_recovery",
+                            "interpretation": "Bounded excerpts; omitted fields and items are not absence.",
+                        }
+                papers.query["relationship_evidence"] = "discovery"
+                papers.query["scientific_scope"] = {
+                    "entity": entity,
+                    "id": focus,
+                    "species": species,
+                    "assembly": assembly,
+                }
+                if identity:
+                    papers.query["qualified_identity"] = identity
+                    papers.query["execution"]["identity_dependencies"] = [
+                        "mygene",
+                        *(["ncbi"] if species != 9606 else []),
+                    ]
+                if disease_identity:
+                    papers.query["qualified_identity"] = disease_identity
+                    papers.query["execution"]["identity_dependencies"] = ["mydisease"]
+                papers.warnings.append(
+                    "Name-based co-mention search is discovery, not proof of a biological relationship. Verify identity, species and experimental context in each record."
+                )
+                if taxon_proof:
+                    papers.provenance.append(taxon_proof)
+                result.sections["literature"] = await compose_evidence(
+                    papers, store=self.evidence, scope=scope, operation="search_literature"
+                )
+                result.provenance.extend(papers.provenance)
+                result.truncated |= papers.truncated
+                result.next_actions.extend(papers.next_actions)
+                result.next_actions.extend(
+                    {"tool": "search_literature", "arguments": {
+                        "query": paper_query, "limit": 5,
+                        "filters": {"source": source}, "freshness": "fresh",
+                    }}
+                    for source, section in papers.sections.items() if (section.error or {}).get("retryable")
+                )
+        except (ResearchError, TimeoutError) as exc:
             result.sections["literature"] = Section(
-                outcome="unavailable", warnings=["Literature retrieval failed; absence cannot be inferred."]
+                outcome="unavailable",
+                error=(exc if isinstance(exc, ResearchError) else ResearchError(
+                    "source_timeout", "The dossier literature search exceeded its budget.", retryable=True,
+                )).as_dict(),
+                warnings=["Literature retrieval failed; absence cannot be inferred."],
             )
             if result.outcome != "error":
                 result.outcome = "partial"
-        if workflow in {"variant_dossier", "drug_review", "disease_landscape"}:
+            if paper_query:
+                result.next_actions.append({
+                    "tool": "search_literature",
+                    "arguments": {"query": paper_query, "limit": 5, "freshness": "fresh"},
+                })
+        if has_related:
+            related_section = "related_articles" if entity == "variant" else "related_trials"
             try:
-                related = await self.relate(
-                    Entity(entity),
-                    focus,
-                    "trials" if entity != "variant" else "articles",
-                    scope=scope,
-                    limit=5,
-                    species=species,
-                    assembly=assembly,
+                async with optional_acquisition_budget(1):
+                    related = await self.relate(
+                        Entity(entity),
+                        focus,
+                        "trials" if entity != "variant" else "articles",
+                        scope=scope,
+                        limit=5,
+                        species=species,
+                        assembly=assembly,
+                    )
+                    result.sections[related_section] = await compose_evidence(
+                        related, store=self.evidence, scope=scope, operation="find_related"
+                    )
+                    result.provenance.extend(related.provenance)
+                    result.truncated |= related.truncated
+                    result.next_actions.extend(related.next_actions)
+            except (ResearchError, TimeoutError) as exc:
+                result.sections[related_section] = Section(
+                    outcome="unavailable",
+                    error=(exc if isinstance(exc, ResearchError) else ResearchError(
+                        "source_timeout", "The dossier related search exceeded its budget.", retryable=True,
+                    )).as_dict(),
+                    warnings=["Related retrieval failed; absence cannot be inferred."],
                 )
-                result.sections[
-                    "related_articles" if entity == "variant" else "related_trials"
-                ] = await compose_evidence(
-                    related, store=self.evidence, scope=scope, operation="find_related"
-                )
-                result.provenance.extend(related.provenance)
-                result.truncated |= related.truncated
-            except (ResearchError, TimeoutError):
-                result.sections["related_evidence"] = Section(
-                    outcome="unavailable", warnings=["Related retrieval failed; absence cannot be inferred."]
-                )
+                arguments = {
+                    "entity": entity, "id": focus, "relation": "articles" if entity == "variant" else "trials",
+                    "limit": 5, "species": species,
+                }
+                if assembly:
+                    arguments["assembly"] = assembly
+                result.next_actions.append({"tool": "relate", "arguments": arguments})
         result.query["workflow"] = workflow
         if workflow == "model_input_bundle":
             result.warnings.append(
@@ -2305,6 +2660,7 @@ class ResearchService:
         return (source in known, None if source in known else "Unknown source")
 
     async def capabilities(self, *, source=None, entity=None):
+        from .public_release import active as scoped_release
         from .source_licensing import operation_allowed, review
         from .source_policy import source_names
 
@@ -2334,10 +2690,16 @@ class ResearchService:
                         )
             if source == "openalex":
                 routes.extend([{ "tool": "relate", "entity": "author", "relation": "articles", "id_format": "openalex:A…"},
-                               {"tool": "relate", "entity": "article", "relation": "recommendations", "id_format": "PMID, PMCID, DOI or openalex:W…"}])
+                               {"tool": "relate", "entity": "article", "relation": "recommendations", "id_format": "PMID, PMCID, DOI or openalex:W…"},
+                               {"tool": "relate", "entity": "article", "relation": "references", "id_format": "PMID or DOI", "role": "fallback"}])
             if source == "orcid":
                 routes.append({"tool": "get", "entity": "author", "id_format": "orcid:<ORCID>"})
+            if source == "ema":
+                routes.append({"tool": "get", "entity": "drug", "sections": ["record"], "sources": ["ema"]})
+            if source == "pmc" and scoped_release():
+                routes.append({"tool": "get", "entity": "article", "sections": ["record"], "sources": ["pmc"]})
             if source == "europepmc":
+                routes.append({"tool": "get", "entity": "article", "sections": ["record"], "sources": ["europepmc"]})
                 routes.extend({"tool": "relate", "entity": "article", "relation": relation,
                                "id_format": "PMID, PMCID or DOI"} for relation in ("citations", "references"))
             ready, reason = self.source_availability(source)
@@ -2349,7 +2711,8 @@ class ResearchService:
                     for r in routes
                 ]
                 routes = [r for r in routes if "sections" not in r or r["sections"]]
-            ops = await self.adapters.catalog(source) if ready and source in ADVANCED else []
+            advanced = self.extensions.advanced_operations(source)
+            ops = await self.adapters.catalog(source) if ready and advanced else []
             if source == "openfda":
                 from copy import deepcopy
 
@@ -2388,7 +2751,7 @@ class ResearchService:
                 "operations": [
                     o
                     for o in ops
-                    if o["name"] in ADVANCED.get(source, set()) and operation_allowed(source, o["name"])
+                    if o["name"] in advanced and operation_allowed(source, o["name"])
                 ],
             }
         if entity:

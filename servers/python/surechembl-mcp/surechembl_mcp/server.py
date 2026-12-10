@@ -18,6 +18,7 @@ from .contracts import (
     checked_job_metadata,
     checked_job_status,
     content_window,
+    public_content_window,
     envelope,
     job_control,
     job_hash,
@@ -55,6 +56,7 @@ async def surechembl_api_request(
     modern = (
         method == "POST"
         and endpoint in {"search/content", "search/structure"}
+        or method == "GET" and endpoint == "search/content"
         or method == "GET"
         and re.fullmatch(
             r"(?:search/[0-9a-f-]{36}(?:/(?:status|results))?|document/[A-Z]{2}-[A-Z0-9]+-[A-Z][0-9]?/contents|document/identifier/normalized/[A-Z0-9-]+)",
@@ -79,7 +81,7 @@ async def surechembl_api_request(
             )
             response.raise_for_status()
             value = response.json()
-            if not endpoint.endswith("/status"):
+            if not endpoint.endswith("/status") and (method, endpoint) != ("GET", "search/content"):
                 envelope(value)
             return value
 
@@ -99,9 +101,13 @@ async def query_patents(
             "source_unavailable",
             "Exact document and family retrieval requires a qualified current source contract; use an explicit metadata search query.",
         )
-    result = await surechembl_api_request(
-        "search/content", {"query": query, "page": page, "itemsPerPage": limit}, method="POST"
-    )
+    from biomedmcp.public_release import active
+
+    params = {"query": query.strip(), "page": page, "itemsPerPage": limit}
+    if active():
+        result = await surechembl_api_request("search/content", params)
+        return public_content_window(result, params["query"], page, limit)
+    result = await surechembl_api_request("search/content", {**params, "query": query}, method="POST")
     return content_window(result, query, page, limit)
 
 

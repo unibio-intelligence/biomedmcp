@@ -111,6 +111,19 @@ async def test_valid_populated_and_explicit_empty_pages_stay_distinct(trials_htt
     assert len(calls) == 1
 
 
+async def test_country_only_projection_keeps_study_when_a_site_has_no_country(trials_http, monkeypatch):
+    from biomedmcp.public_release import PROFILE
+    from clinical_trials_mcp.server import search_studies
+
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", PROFILE)
+    row = study()
+    row["protocolSection"]["contactsLocationsModule"]["locations"] = [{}, {"country": "Canada"}]
+    _, calls = trials_http({"studies": [row], "totalCount": 1})
+    result = await search_studies(query="melanoma")
+    assert result["studies"][0]["protocolSection"]["contactsLocationsModule"]["locations"] == [{"country": "Canada"}]
+    assert "LocationCountry" in calls[0].url.params["fields"]
+
+
 @pytest.mark.parametrize(
     "field,value",
     [

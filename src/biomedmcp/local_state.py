@@ -15,9 +15,9 @@ from pathlib import Path
 from .errors import ResearchError
 
 MAX_VALUE_BYTES = 1_000_000
-MAX_CACHE_BYTES = 32_000_000
+MAX_CACHE_BYTES = 24_000_000
+MAX_EVIDENCE_BYTES = 24_000_000
 MAX_ENTRIES = 256
-MAX_EVIDENCE_ENTRIES = 64
 APPLICATION_ID = 0x55424950
 SCHEMA_VERSION = 1
 _workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ubi-local-state")
@@ -217,29 +217,40 @@ class LocalState:
     async def get(self, key):
         return await _run(self._get, key)
 
-    def _put(self, key, encoded, ttl):
+    def _put(self, key, encoded, ttl, evidence_limit):
+        value_bytes = len(encoded.encode())
         try:
             connection = self._connection(self.path)
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 now = time.time()
                 connection.execute("DELETE FROM cache WHERE expires<=?", (now,))
+                if evidence_limit is not None:
+                    entries, size = connection.execute(
+                        "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM cache WHERE key LIKE '{evidence}:%' AND key<>?",
+                        (key,),
+                    ).fetchone()
+                    if entries >= evidence_limit or size + value_bytes > MAX_EVIDENCE_BYTES:
+                        connection.execute("ROLLBACK")
+                        return False
                 connection.execute(
                     "INSERT OR REPLACE INTO cache VALUES (?, ?, ?, ?, ?)",
-                    (key, encoded, now + ttl, now, len(encoded.encode())),
+                    (key, encoded, now + ttl, now, value_bytes),
                 )
-                if key.startswith("{evidence}:"):
-                    connection.execute(
-                        "DELETE FROM cache WHERE key IN (SELECT key FROM cache WHERE key LIKE '{evidence}:%' ORDER BY accessed DESC, key DESC LIMIT -1 OFFSET ?)",
-                        (MAX_EVIDENCE_ENTRIES,),
-                    )
+                if evidence_limit is not None:
+                    connection.execute("COMMIT")
+                    return True
                 entries, size = connection.execute(
-                    "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM cache"
+                    "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM cache WHERE key NOT LIKE '{evidence}:%'"
                 ).fetchone()
                 while entries > MAX_ENTRIES or size > MAX_CACHE_BYTES:
-                    oldest, amount = connection.execute(
-                        "SELECT key, size FROM cache ORDER BY accessed, key LIMIT 1"
+                    candidate = connection.execute(
+                        "SELECT key, size FROM cache WHERE key NOT LIKE '{evidence}:%' ORDER BY accessed, key LIMIT 1"
                     ).fetchone()
+                    if candidate is None:
+                        connection.execute("ROLLBACK")
+                        return False
+                    oldest, amount = candidate
                     connection.execute("DELETE FROM cache WHERE key=?", (oldest,))
                     entries, size = entries - 1, size - amount
                 stored = connection.execute("SELECT 1 FROM cache WHERE key=?", (key,)).fetchone() is not None
@@ -252,8 +263,14 @@ class LocalState:
                 "cache_unavailable", "Local result cache is unavailable; retry later.", retryable=True
             ) from None
 
+    async def put_evidence(self, key, value, ttl, limit):
+        return await self._store(key, value, ttl, evidence_limit=limit)
+
     async def put(self, key, value, ttl):
+        return await self._store(key, value, ttl)
+
+    async def _store(self, key, value, ttl, *, evidence_limit=None):
         encoded = json.dumps(value, allow_nan=False, default=str)
         if len(encoded.encode()) > MAX_VALUE_BYTES:
             return False
-        return await _run(self._put, key, encoded, ttl)
+        return await _run(self._put, key, encoded, ttl, evidence_limit)

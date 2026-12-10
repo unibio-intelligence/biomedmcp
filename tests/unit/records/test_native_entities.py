@@ -43,7 +43,7 @@ async def test_gwas_threshold_and_source_native_pagination():
     rows = [row(i, p_value=0.1, pvalue_mantissa=1, pvalue_exponent=-1) for i in range(1, 11)]
     rows[0] = row(1, p_value=1e-9, pvalue_mantissa=1, pvalue_exponent=-9)
     http = HTTP(page(rows, total=30, size=10, number=2))
-    rows = await NativeProviders(Adapters(), http).gwas("BRAF", {"p_value": 5e-8}, 10, 20)
+    rows = await NativeProviders(Adapters(), http).gwas("BRAF", {"gene": "BRAF", "p_value": 5e-8}, 10, 20)
     assert [r["id"] for r in rows] == ["1"]
     assert http.calls[0][2]["params"]["mapped_gene"] == "BRAF"
     assert http.calls[0][2]["params"]["page"] == 2

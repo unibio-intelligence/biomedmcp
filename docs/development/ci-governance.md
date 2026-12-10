@@ -43,13 +43,18 @@ uv run --frozen python scripts/check-governance.py --generated-only
 
 Review the manual readiness matrix and update its implementation revision when
 appropriate, while preserving its evidence limits. Refresh the offline receipt
-only by running the complete passing suite with a fresh JUnit path:
+only by running the complete passing suite with a fresh JUnit path. The Docker
+qualifier can do this in its single suite run, writing the receipt and JUnit to
+a new directory:
 
 ```sh
-uv run --frozen python scripts/qualify-readiness.py --junit /tmp/ubi-readiness-new.xml
+UBI_QUALIFY_OUTPUT=/tmp/ubi-readiness-new ./scripts/test-local.sh
+cp /tmp/ubi-readiness-new/offline-qualification.json src/biomedmcp/offline-qualification.json
 uv run --frozen python scripts/check-governance.py
-./scripts/test-local.sh
 ```
+
+Without Docker, run the suite directly with
+`uv run --frozen python scripts/qualify-readiness.py --junit /tmp/ubi-readiness-new.xml`.
 
 `--generated-only` supports local preparation before the receipt is refreshed.
 The shared CI qualifier always runs the full check. Checks never rewrite stale

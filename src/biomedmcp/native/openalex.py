@@ -172,8 +172,15 @@ class OpenAlex:
         return out
 
     async def recommendations(self, value, limit):
+        return await self._linked_works(value, limit, references=False)
+
+    async def references(self, value, limit):
+        return await self._linked_works(value, limit, references=True)
+
+    async def _linked_works(self, value, limit, *, references):
         from .literature import EPMC, article_id
 
+        link_field = "referenced_works" if references else "related_works"
         bridge = None
         if value.startswith(("openalex:", "https://openalex.org/")) or re.fullmatch(r"W\d+", value):
             path = identity(value, "W")
@@ -219,7 +226,8 @@ class OpenAlex:
                     )
                 bridge[kind] = expected
             path = "https://doi.org/" + expected if kind == "doi" else "pmid:" + expected
-        row = await self.http.get(BASE + "/works/" + segment(path), params={"select": WORK_FIELDS})
+        select = WORK_FIELDS.replace("related_works", link_field)
+        row = await self.http.get(BASE + "/works/" + segment(path), params={"select": select})
         seed = work(row)
         if (
             kind == "openalex"
@@ -230,7 +238,7 @@ class OpenAlex:
             raise ResearchError(
                 "identity_mismatch", "OpenAlex did not confirm the requested article identity."
             )
-        related = row.get("related_works")
+        related = row.get(link_field)
         if not isinstance(related, list) or len(related) > 1000:
             invalid_shape()
         ids = [identity(v, "W") for v in related]
@@ -255,8 +263,9 @@ class OpenAlex:
             records = [mapped[v] for v in selected if v in mapped]
             unresolved = ["openalex:" + v for v in selected if v not in mapped]
         return {
-            "relation": "recommendations",
-            "method": "OpenAlex related_works (shared topics)",
+            "relation": "references" if references else "recommendations",
+            "method": "OpenAlex referenced_works" if references else "OpenAlex related_works (shared topics)",
+            "url": seed["url"],
             "seed_identity": seed["identities"],
             **({"identity_bridge": bridge} if bridge else {}),
             "records": records,
@@ -269,7 +278,11 @@ class OpenAlex:
                 "requested_window": len(selected),
                 "unresolved": len(unresolved),
                 "exhaustive": False,
-                "scope": "Provider related-work suggestions",
+                "scope": "OpenAlex indexed references" if references else "Provider related-work suggestions",
             },
-            "interpretation": "Discovery suggestions, not scientific agreement or validated relevance. Unresolved related IDs may be removed or merged; missing metadata is not evidence of absence.",
+            "interpretation": (
+                "Bibliographic links do not establish scientific agreement. OpenAlex indexes a bounded set; missing links or metadata do not establish absence."
+                if references else
+                "Discovery suggestions, not scientific agreement or validated relevance. Unresolved related IDs may be removed or merged; missing metadata is not evidence of absence."
+            ),
         }

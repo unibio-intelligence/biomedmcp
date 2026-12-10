@@ -14,6 +14,7 @@ from fastmcp import FastMCP
 
 from biomedmcp import transport as httpx
 from biomedmcp.errors import ResearchError, invalid_parameters, provider_tool_boundary
+from biomedmcp.public_release import active as public_release_active
 
 # Import ToolAnnotations for Anthropic compliance
 try:
@@ -136,6 +137,10 @@ async def search_products(
         mask &= df["Appl_No"].astype(str).str.zfill(6) == normalized_application
 
     results = df[mask].head(limit)
+    if public_release_active():
+        permitted = {"Ingredient", "Trade_Name", "Applicant", "Applicant_Full_Name", "Dosage_Form", "Route",
+                     "Strength", "Appl_Type", "Appl_No", "Product_No", "TE_Code", "Approval_Date", "RLD", "RS", "Type"}
+        results = results[[column for column in results.columns if column in permitted]]
 
     return {
         "source_release": df.attrs.get("source_release", {"url": ORANGE_BOOK_ZIP_URL, "format": "fda-orangebook-text"}),

@@ -1207,6 +1207,14 @@
     "handler": "ResearchService.relate"
   },
   {
+    "primitive": "source/cbioportal/get_study_reference",
+    "tool": "query_source",
+    "sources": [
+      "cbioportal"
+    ],
+    "handler": "ResearchService.source"
+  },
+  {
     "primitive": "source/gtex/get_metadata",
     "tool": "query_source",
     "sources": [
@@ -1367,6 +1375,15 @@
     "handler": "ResearchService.source"
   },
   {
+    "primitive": "source/mychem/get_pubchem_reference",
+    "tool": "query_source",
+    "sources": [
+      "mychem"
+    ],
+    "handler": "ResearchService.source",
+    "release_profile": "public-research-v1"
+  },
+  {
     "primitive": "source/mychem/map_identifiers",
     "tool": "query_source",
     "sources": [
@@ -1397,6 +1414,15 @@
       "mydisease"
     ],
     "handler": "ResearchService.source"
+  },
+  {
+    "primitive": "source/mydisease/get_mondo_annotation",
+    "tool": "query_source",
+    "sources": [
+      "mydisease"
+    ],
+    "handler": "ResearchService.source",
+    "release_profile": "public-research-v1"
   },
   {
     "primitive": "source/mydisease/get_phenotype_frequency",
@@ -1869,6 +1895,15 @@
       "openfda"
     ],
     "handler": "ResearchService.source"
+  },
+  {
+    "primitive": "source/monarch/get_mondo_reference",
+    "tool": "query_source",
+    "sources": [
+      "monarch"
+    ],
+    "handler": "ResearchService.source",
+    "release_profile": "public-research-v1"
   },
   {
     "primitive": "workflow/target_dossier",

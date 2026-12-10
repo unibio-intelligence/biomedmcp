@@ -23,16 +23,16 @@ from .contracts import (
 )
 from .domain import SEARCH_FILTERS, WORKFLOWS
 from .examples import description as example_description
-from .extensions import StudyRequest
+from .extensions import PROFILE_MODELS, StudyRequest
 from .native.catalog import ADVANCED, RECORD_OWNER, RELATIONS, SEARCH_SOURCES, SECTION_DEPENDENCIES
 from .native.catalog import SECTIONS as NATIVE_SECTIONS
 from .pagination import MAX_PROVIDER_PAGE
-from .source_licensing import availability as license_availability
+from .source_licensing import review as license_review
 
 
 def released(source):
     """Static source license policy; unreleased owners are not advertised."""
-    return license_availability(source)[0]
+    return license_review(source)["release_status"] == "eligible"
 
 
 # Advertise only sections whose owning source is released under the source
@@ -111,7 +111,13 @@ class LiteratureSearch(SearchBase):
     @model_validator(mode="after")
     def date_range(self):
         if self.filters.date_from and self.filters.date_to and self.filters.date_from > self.filters.date_to:
-            raise ValueError("date_from must not be after date_to")
+            from pydantic import ValidationError
+
+            raise ValidationError.from_exception_data(type(self).__name__, [
+                {"type": "value_error", "loc": ("filters", field), "input": None,
+                 "ctx": {"error": ValueError("date_from must not be after date_to")}}
+                for field in ("date_from", "date_to")
+            ])
         return self
 
 
@@ -361,7 +367,7 @@ class ResearchWorkflow(WorkflowRequest):
 
 
 class PublicSource(SourceRequest):
-    source: Literal[tuple(k for k in ADVANCED if k != "study" and released(k))]
+    source: Literal[tuple(k for k in ADVANCED | PROFILE_MODELS if k != "study" and released(k))]
 
 
 MODELS = {
@@ -393,10 +399,10 @@ TITLES = {
     "query_source": "Query source directly",
 }
 BASE_DESCRIPTIONS = {
-    "search_records": "Search genes, proteins, drugs, diseases, phenotypes, pathways, variants, pharmacogenomics, GWAS, diagnostics, adverse events, studies, patents or authors by text; returns IDs for get_record (variants: get_variant_evidence). Papers: search_literature. Trials: search_trials. Patent search is chemistry-linked (SureChEMBL).",
+    "search_records": "Search genes, proteins, drugs, diseases, pathways, phenotypes, variants, pharmacogenomics, GWAS, diagnostics, adverse events, studies, patents, or authors. For GWAS associations, set filters.trait to a trait name or ontology ID, or use filters.gene for a mapped gene. Papers: search_literature. Trials: search_trials.",
     "get_record": "Fetch one record by ID with optional evidence sections, e.g. gene expression/eqtl/diseases/druggability, drug label/safety, article fulltext, trial eligibility, protein domains/structures. Variants: get_variant_evidence. List an entity's sections with get_capabilities(entity=...).",
     "search_literature": "Search papers across PubMed, Europe PMC, PubTator and LitSense with date, author, journal and article-type filters. no_preprints/open_access require filters.source=europepmc or all; omit them for PubMed. Deduplicates across sources and reports each source's outcome. Read abstracts or full text with get_record(entity=article).",
-    "search_trials": "Search clinical trials (ClinicalTrials.gov; NCI where configured) by condition, intervention, phase and recruitment status. Read arms, eligibility or outcomes with get_record(entity=trial). Does not assess an individual's eligibility.",
+    "search_trials": "Search clinical trials by condition, intervention, phase, and overall recruitment status. ClinicalTrials.gov also supports a listed-site country filter. Read arms, eligibility, or outcomes with get_record(entity=trial).",
     "get_variant_evidence": "Get evidence for one variant (rsID, gene + protein change, HGVS or chr:pos:ref:alt). Defaults: ClinVar, gnomAD population, CIViC. Population supports direct GRCh38 SNVs; other IDs need MyVariant mapping, which may be unreleased. Usually omit sources; select sections=['clinvar'] for ClinVar alone (its source ID is ncbi, not clinvar). Add predictions (AlphaMissense), eve, hotspots, gwas or cbioportal. Ambiguous assembly or transcript is reported, not guessed; predictions keep source and uncertainty.",
     "analyze_study": "Analyze an installed public cancer genomics study: gene_profile, mutation_cohort, survival, compare, co_occurrence, filter_cohort, top_mutated. List installed studies with get_capabilities(source=study); ubi_synthetic is invented demo data. Report sample denominators and exclusions.",
     "resolve_entity": "Map a name, alias or ambiguous identifier to exact species-qualified IDs before joining evidence. Returns candidates when ambiguous; a provider match score alone is not identity. Skip when you already hold an exact ID.",
@@ -416,10 +422,26 @@ def exposed_tools():
     a non-synthetic release is installed. Execution enforces the same rule
     through the study source availability gate.
     """
+    from .public_release import active
     from .studies import public_study_release_configured
 
-    hidden = set() if public_study_release_configured() else {"analyze_study"}
+    hidden = set() if not active() and public_study_release_configured() else {"analyze_study"}
     return tuple(name for name in MODELS if name not in hidden)
+
+
+def registered_tools():
+    from .utility_contracts import UTILITY_MODELS
+
+    return (*exposed_tools(), *UTILITY_MODELS)
+
+
+def connector_schema(operation):
+    value = schema(operation)
+    # Some connectors interpret conditional intersections as opaque inputs.
+    # Entity-specific validation remains in the server and discovery schemas.
+    if operation in {"get_record", "search_records"}:
+        value.pop("allOf", None)
+    return value
 
 
 def routing_text(tools=None):
@@ -526,6 +548,7 @@ def validated_action(action):
     from pydantic import ValidationError
 
     from .errors import ResearchError
+    from .utility_contracts import ReadResourceRequest
 
     try:
         if not isinstance(action, dict) or set(action) != {"tool", "arguments"}:
@@ -533,11 +556,16 @@ def validated_action(action):
         if not isinstance(action["tool"], str) or not isinstance(action["arguments"], dict):
             raise TypeError
         value = canonical_action(action)
-        ADAPTERS[value["tool"]].validate_python(value["arguments"])
+        if value["tool"] == "read_evidence":
+            from .recovery import parse_uri
+
+            parse_uri(ReadResourceRequest.model_validate(value["arguments"]).uri)
+        else:
+            ADAPTERS[value["tool"]].validate_python(value["arguments"])
         if not action_validator(value["tool"]).is_valid(value["arguments"]):
             raise ValueError
         return value
-    except (KeyError, TypeError, ValueError, ValidationError):
+    except (KeyError, TypeError, ValueError, ValidationError, ResearchError):
         # Never include the rejected operation, argument names or source text.
         raise ResearchError("invalid_output", "The service generated an invalid follow-up request.") from None
 
@@ -590,14 +618,17 @@ def operation_map():
                     "handler": "ResearchService.relate",
                 }
             )
-    for source, operations in ADVANCED.items():
-        for operation in sorted(operations):
+    for source in ADVANCED | PROFILE_MODELS:
+        default_operations = ADVANCED.get(source, ())
+        profile_operations = PROFILE_MODELS.get(source, {})
+        for operation in sorted(set(default_operations) | set(profile_operations)):
             rows.append(
                 {
                     "primitive": f"source/{source}/{operation}",
                     "tool": "analyze_study" if source == "study" else "query_source",
                     "sources": [source],
                     "handler": "ResearchService.source",
+                    **({"release_profile": "public-research-v1"} if operation in profile_operations else {}),
                 }
             )
     for workflow in WORKFLOWS:
@@ -616,8 +647,14 @@ SCHEMA_RESOURCE = "biomedmcp://schemas/records/"
 
 
 def public_capabilities(value):
+    import os
+    import re
+
     value = deepcopy(value)
     value["schema_version"] = "1.0"
+    revision = os.getenv("UBI_BUILD_REVISION", "")
+    if re.fullmatch(r"[0-9a-f]{40}", revision):
+        value["build_revision"] = revision
     if "canonical_routes" in value:
         value["canonical_routes"] = [canonical_action(route) for route in value["canonical_routes"]]
     exposed = exposed_tools()
@@ -635,6 +672,8 @@ def public_capabilities(value):
                 {"tool": "analyze_study", "analyses": list(STUDY_ANALYSES)}
             )
         else:
+            value["route_status"] = "unavailable"
+            value["route_reason"] = value.get("reason") or "No public study release is configured for this deployment."
             value["canonical_routes"] = [
                 route for route in value.get("canonical_routes", []) if route.get("tool") != "analyze_study"
             ]
@@ -683,7 +722,32 @@ def public_capabilities(value):
             names.add(SEARCH_TASKS.get(kind, "search_records"))
         if kind in RECORD_OWNER:
             names.add(GET_TASKS.get(kind, "get_record"))
-        value["schemas"] = {name: schema(name) for name in sorted(names)}
+        value["schemas"] = {name: connector_schema(name) for name in sorted(names)}
+    if value.get("source") == "ncbi-records" or value.get("entity") == "sequence":
+        from .source_licensing import availability
+
+        available, reason = availability("ncbi-records")
+        value["route_status"] = "available" if available else "unavailable"
+        if reason:
+            value["route_reason"] = reason
+    if value.get("entity") == "study" and "analyze_study" not in exposed:
+        value["route_status"] = "unavailable"
+        value["route_reason"] = "No public study release is configured for this deployment."
+    if value.get("entity") == "gwas" or value.get("source") == "gwas":
+        value["identifier_guidance"] = {
+            "trait": "Use free text to discover trait candidates. Set filters.trait to a returned ontology ID to search associations.",
+            "gene": "Use filters.gene for mapped gene associations.",
+            "study": "Use get_record with a GCST study accession.",
+            "association": "Use get_record with a numeric GWAS Catalog association ID.",
+        }
     value["routing"] = routing_text(exposed)
-    value["tools"] = [{"name": name, "description": DESCRIPTIONS[name]} for name in exposed]
+    from .utility_contracts import UTILITY_DESCRIPTIONS
+
+    descriptions = DESCRIPTIONS | UTILITY_DESCRIPTIONS
+    from .public_release import SCOPE, active, capabilities
+
+    value["tools"] = [{"name": name, "description": SCOPE + " " + descriptions[name] if active() else descriptions[name]}
+                      for name in registered_tools()]
+    if active():
+        capabilities(value)
     return value

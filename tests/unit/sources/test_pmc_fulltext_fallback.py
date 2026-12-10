@@ -1,5 +1,9 @@
 """The connector pilot's Europe PMC outage must not hide available PMC text."""
 
+import asyncio
+import time
+from unittest.mock import AsyncMock
+
 import pytest
 from fastmcp import Client
 from native_helpers import HTTP, JATS, PUBMED
@@ -9,6 +13,7 @@ from biomedmcp.domain import ResearchService
 from biomedmcp.errors import ResearchError
 from biomedmcp.mcp.server import create_server
 from biomedmcp.native.literature import Literature
+from biomedmcp.runtime import ProviderRuntime
 
 
 def paper(accession="123", count=120):
@@ -68,6 +73,67 @@ async def test_outage_fallback_has_ncbi_evidence_and_pins_following_window(code)
     assert len(wire.calls) == 3
     assert wire.calls[1][2]["params"]["db"] == "pmc"
     assert wire.calls[1][2]["params"]["id"] == "123"
+
+
+@pytest.mark.parametrize("sources", [None, ["europepmc"], ["pmc"]])
+async def test_pmc_outline_under_end_to_end_deadline(monkeypatch, sources):
+    from biomedmcp import dispatch
+
+    clock = [time.monotonic()]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(dispatch, "REQUEST_TIMEOUT", 1)
+    calls, cancelled = [], []
+
+    class Wire(HTTP):
+        async def get(self, url, **kwargs):
+            if "europepmc" in url:
+                calls.append("europepmc")
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.append("europepmc")
+            calls.append("pmc")
+            return paper(count=1).replace("<body>", "<body><sec><title>Results</title>").replace("</body>", "</sec></body>")
+
+    service = ResearchService(http=Wire(), runtime=ProviderRuntime(operation_timeout=0.9 if sources else 1))
+    monkeypatch.setattr(service.evidence, "publish", AsyncMock(return_value={}))
+    arguments = request(section_parameters={"fulltext": {"view": "outline"}})
+    if sources:
+        arguments["sources"] = sources
+    task = asyncio.create_task(execute(service, "get_record", arguments, scope="pilot"))
+    for delta in (0, 0.75, 0.20):
+        clock[0] += delta
+        for _ in range(40):
+            await asyncio.sleep(0)
+    completed_in_budget = task.done()
+    clock[0] += 0.10
+    result = await task
+    assert completed_in_budget
+    section = result.sections["fulltext"]
+    expected = sources or ["europepmc", "pmc"]
+    assert calls == result.receipt.sources == expected
+    assert cancelled == [source for source in expected if source == "europepmc"]
+    if sources == ["europepmc"]:
+        assert section.outcome == "unavailable" and section.error["code"] == "operation_timeout"
+    else:
+        assert section.outcome == "data" and section.data["pmcid"] == "PMC123"
+        assert section.data["outline"][0]["title"] == "Results"
+        assert result.provenance[0].source == "pmc"
+    if sources is None:
+        assert any("operation_timeout" in warning for warning in section.warnings)
+
+
+async def test_filtered_literature_outage_keeps_source_and_publication_constraints():
+    wire = HTTP(ResearchError("operation_timeout", "Synthetic transport timeout."))
+    result = await execute(
+        ResearchService(http=wire), "search_literature",
+        {"query": "synthetic study", "filters": {"source": "europepmc", "open_access": True, "no_preprints": True}},
+        scope="pilot",
+    )
+    assert result.sections["europepmc"].error["code"] == "operation_timeout" and not result.records
+    assert result.receipt.sources == ["europepmc"] and len(wire.calls) == 1
+    term = wire.calls[0][2]["params"]["query"]
+    assert "OPEN_ACCESS:Y" in term and "NOT SRC:PPR" in term
 
 
 @pytest.mark.parametrize("code", ["source_unavailable", "operation_timeout"])

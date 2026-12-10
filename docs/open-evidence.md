@@ -38,6 +38,10 @@ publisher abstracts/full text, citation contexts and recommendation scores.
 Europe PMC and contributor terms remain attached; this is not a blanket
 permissive license for all Europe PMC content.
 
+For a PMID or DOI reference lookup, the service can use OpenAlex's indexed
+references if Europe PMC fails. Inspect `query.source_attempts` for the failed
+acquisition and `provenance` for the source that supplied the bibliography.
+
 ```json
 {"tool":"find_related","arguments":{"entity":"article","id":"29846123","relation":"citations","limit":10}}
 ```

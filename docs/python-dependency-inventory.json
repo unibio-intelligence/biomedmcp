@@ -1,5 +1,5 @@
 {
-  "uv_lock_sha256": "02414a15493b7219633c054f93a688fab7d5e36f7937e5d0b5747476482e0ae1",
+  "uv_lock_sha256": "c9404daa6326b924ae3fd636268e0b53b4185e5832c6e1e178b327784af6027e",
   "packages": [
     {
       "name": "aiofile",
@@ -52,7 +52,7 @@
     },
     {
       "name": "biomedmcp",
-      "version": "0.2.10",
+      "version": "0.3.0",
       "license": "Apache-2.0",
       "license_files": [
         "LICENSE",

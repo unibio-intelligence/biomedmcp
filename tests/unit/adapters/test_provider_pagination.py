@@ -1,5 +1,6 @@
 """Continuation must describe provider coverage, independently of visible rows."""
 
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,7 +10,7 @@ from native_helpers import HTTP as NativeHTTP
 from biomedmcp.contracts import SearchRequest
 from biomedmcp.domain import ResearchService
 from biomedmcp.errors import ResearchError
-from biomedmcp.runtime import ProviderRuntime
+from biomedmcp.runtime import ProviderRuntime, digest
 
 
 class HTTP(NativeHTTP):
@@ -35,6 +36,93 @@ def paper(n):
 
 def request(entity="article", source="europepmc", **kwargs):
     return SearchRequest(entity=entity, query="BRAF", limit=2, filters={"source": source}, **kwargs)
+
+
+def large_trial_pages(total=96):
+    from random import Random
+
+    random = Random(24)
+    rows = []
+    for number in range(1, total + 1):
+        row = study(f"NCT{number:08d}")
+        row["protocolSection"]["descriptionModule"] = {
+            "detailedDescription": "".join(random.choices("abcde fghi", k=80_000))
+        }
+        rows.append(row)
+    return [
+        {
+            "studies": rows[offset : offset + 20],
+            "totalCount": total,
+            **({"nextPageToken": str(offset + 20)} if offset + 20 < total else {}),
+        }
+        for offset in range(0, total, 20)
+    ]
+
+
+async def test_large_trial_windows_retain_every_result_and_advance_provider_tokens():
+    service = ResearchService()
+    adapter = AsyncMock(side_effect=large_trial_pages())
+    service.providers.adapter = adapter
+    req = SearchRequest(entity="trial", query="synthetic", limit=3, filters={"source": "clinical-trials"})
+    cursor = None
+    for start in range(1, 97, 3):
+        result = await service.search(req.model_copy(update={"cursor": cursor}), scope="test")
+        assert [row["identities"][0]["value"] for row in result.records] == [
+            f"NCT{n:08d}" for n in range(start, start + 3)
+        ]
+        cursor = result.next_cursor
+        assert bool(cursor) is (start + 3 <= 96)
+        if start == 1:
+            first_cursor = cursor
+            first_window = result.query["execution"]["source_pagination"]["clinical-trials"]
+            assert first_window["raw_count"] == first_window["consumed_offset"] == 20
+            assert first_window["total"] == 96 and not first_window["accessible_window_exhausted"]
+            with pytest.raises(ResearchError, match="different query/account") as mismatch:
+                await service.search(req.model_copy(update={"cursor": cursor}), scope="other")
+            assert mismatch.value.code == "invalid_cursor"
+            changed_filters = req.filters.model_copy(update={"status": "RECRUITING"})
+            with pytest.raises(ResearchError, match="different query/account") as mismatch:
+                changed = req.model_copy(update={"cursor": cursor, "filters": changed_filters})
+                await service.search(changed, scope="test")
+            assert mismatch.value.code == "invalid_cursor"
+    assert [call.kwargs.get("page_token") for call in adapter.call_args_list] == [None, "20", "40", "60", "80"]
+    service.runtime.cache.values.pop(f"page:{digest(first_cursor)}:overflow:0")
+    with pytest.raises(ResearchError, match="Page state expired") as evicted:
+        await service.search(req.model_copy(update={"cursor": first_cursor}), scope="test")
+    assert evicted.value.code == "expired_cursor" and adapter.await_count == 5
+
+
+async def test_mcp_full_trial_output_keeps_byte_limited_rows_until_exhaustion(monkeypatch):
+    from fastmcp import Client
+
+    from biomedmcp.mcp.server import create_server
+
+    monkeypatch.setenv("UBI_PROFILE", "local")
+    service = ResearchService()
+    service.providers.adapter = AsyncMock(side_effect=large_trial_pages(total=20))
+    args = {
+        "query": "synthetic", "limit": 5, "filters": {"source": "clinical-trials"},
+        "output": "full", "freshness": "fresh",
+    }
+    ids = []
+    async with Client(create_server(service=service)) as client:
+        for _ in range(20):
+            wire = await client.call_tool_mcp("search_trials", args)
+            assert not wire.is_error
+            page = wire.structured_content
+            assert 0 < len(page["records"]) < args["limit"]
+            assert len(json.dumps(page, ensure_ascii=False).encode()) <= 120_000
+            proofs = {proof["evidence_id"] for proof in page["provenance"]}
+            for row in page["records"]:
+                assert row["evidence_ids"] and set(row["evidence_ids"]) <= proofs
+                assert len(row["protocolSection"]["descriptionModule"]["detailedDescription"]) == 80_000
+                ids.append(row["identities"][0]["value"])
+            if page["next_cursor"] is None:
+                break
+            args["cursor"] = page["next_cursor"]
+    assert page["next_cursor"] is None
+    assert ids == [f"NCT{n:08d}" for n in range(1, 21)]
+    assert service.providers.adapter.await_count == 1
 
 
 
@@ -325,17 +413,58 @@ async def test_actual_mcp_literature_continuation_retains_eligible_records(monke
         assert second["next_cursor"] is None
 
 
-async def test_storage_budget_does_not_advertise_an_unrecoverable_cursor(monkeypatch):
-    service = ResearchService(http=HTTP({"data": [paper(0), paper(1)], "next": 2}))
+# Other searches surface an unavailable cache as an explicit retryable error
+# (tests/redis/test_runtime_redis.py); every search reports a budget miss as partial.
+@pytest.mark.parametrize("entity,unavailable", [("trial", False), ("trial", True), ("article", False)])
+async def test_storage_budget_does_not_advertise_an_unrecoverable_cursor(monkeypatch, unavailable, entity):
+    if entity == "trial":
+        service = ResearchService()
+        service.providers.adapter = AsyncMock(return_value={
+            "studies": [study(f"NCT{i:08d}") for i in range(1, 4)], "totalCount": 3,
+        })
+        req = request("trial", "clinical-trials")
+    else:
+        service = ResearchService(http=HTTP({"data": [paper(0), paper(1), paper(2)], "next": 3}))
+        req = request()
     cache_put = service.runtime.cache.put
 
     async def put(key, value, ttl):
-        return False if key.startswith("page:") else await cache_put(key, value, ttl)
+        if not key.startswith("page:"):
+            return await cache_put(key, value, ttl)
+        if unavailable:
+            raise ResearchError("cache_unavailable", "Cache unavailable.", retryable=True)
+        return False
 
     monkeypatch.setattr(service.runtime.cache, "put", put)
-    result = await service.search(request(), scope="test")
+    result = await service.search(req, scope="test")
     assert result.next_cursor is None
-    assert any("storage budget" in warning for warning in result.warnings)
+    assert result.outcome == "partial" and result.records and result.truncated
+    assert any("Coverage is incomplete" in warning for warning in result.warnings)
+
+
+@pytest.mark.parametrize("oversized", ["manifest", "cursor_budget"])
+async def test_split_continuation_checks_every_write_before_storing_any(oversized):
+    from biomedmcp.pagination import MAX_CONTINUATION_BYTES, store_continuation
+    from biomedmcp.runtime import ResultCache
+
+    cache, writes = ResultCache(), []
+    cache_put = cache.put
+
+    async def put(key, value, ttl):
+        writes.append(key)
+        return await cache_put(key, value, ttl)
+
+    cache.put = put
+    row_text = "x" * 50_000
+    pending_rows = MAX_CONTINUATION_BYTES // 50_000 + 1 if oversized == "cursor_budget" else 30
+    state = {
+        "seen": [], "providers": {}, "sections": {},
+        "evidence": [{"text": "e" * 1_000_000}] if oversized == "manifest" else [],
+        "pending": [{"text": row_text} for _ in range(pending_rows)],
+    }
+    assert await store_continuation(cache, "page:test", state, split_overflow=True) is False
+    # Only the rejected single-value attempt is made; no orphaned parts remain.
+    assert writes == ["page:test"] and not cache.values
 
 
 async def test_bounded_source_limit_is_not_reported_as_exhaustive_absence():

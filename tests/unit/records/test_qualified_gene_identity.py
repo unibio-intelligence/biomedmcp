@@ -294,17 +294,12 @@ async def test_mouse_relation_metadata_and_mcp_continuation_do_not_claim_a_human
         assert first["query"]["relation_from"]["species"] == 10090
         assert "species" not in first["query"]["filters"]
         assert first["next_cursor"]
+        action = next(action for action in first["next_actions"] if action["tool"] == "find_related")
         later = (
-            await client.call_tool(
-                "search_literature",
-                {
-                    "query": first["query"]["query"],
-                    "limit": first["query"]["limit"],
-                    "cursor": first["next_cursor"],
-                },
-            )
+            await client.call_tool(action["tool"], action["arguments"])
         ).data
         assert later["records"]
+        assert later["query"]["relation_from"] == first["query"]["relation_from"]
         assert "species" not in later["query"]["filters"]
     assert all(query == 'Trp53 AND "Mus musculus"' for query, _ in observed)
     assert all("species" not in filters for _, filters in observed)

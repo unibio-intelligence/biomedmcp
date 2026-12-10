@@ -171,6 +171,10 @@ def test_inputs():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--junit", type=Path, required=True)
+    parser.add_argument(
+        "--output", type=Path, default=ROOT / "src/biomedmcp/offline-qualification.json",
+        help="Receipt path; scripts/test-local.sh writes it outside the read-only test image",
+    )
     args = parser.parse_args()
     if args.junit.exists():
         raise ValueError("Choose a fresh JUnit output path; existing reports are not used as test proof")
@@ -195,8 +199,7 @@ def main():
     report["runner"] = (
         "scripts/qualify-readiness.py executed the full deterministic suite with unchanged code/dependency/test inputs"
     )
-    path = ROOT / "src/biomedmcp/offline-qualification.json"
-    path.write_text(json.dumps(report, indent=2) + "\n")
+    args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"qualified_sources": len(report["sources"]), "live_qualified": False}))
 
 
