@@ -1070,7 +1070,7 @@ Full text requires an accessible PMC record and article-specific rights.
 }
 ```
 
-### A known trial's protocol and posted results
+### A known trial's registry metadata and results-posting flag
 
 ```json
 {

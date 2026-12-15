@@ -35,6 +35,14 @@ class GeneAdapters(Adapters):
         self.calls.append((source, operation, params))
         if source == "mygene":
             return {"hits": deepcopy(self.rows)}
+        if source == "uniprot" and operation == "query_proteins":
+            gene = self.rows[0]
+            return {"results": [{
+                "primaryAccession": "P15056" if gene["taxid"] == 9606 else "P02340",
+                "organism": {"taxonId": gene["taxid"]},
+                "genes": [{"geneName": {"value": gene["symbol"]}}],
+                "uniProtKBCrossReferences": [{"database": "GeneID", "id": str(gene["entrezgene"])}],
+            }]}
         return {"records": [{"id": "sentinel", "source": source}]}
 
 

@@ -699,21 +699,36 @@ def page_services(workers, client=None):
     return services, request, calls
 
 
-async def test_continuation_resumes_on_independent_worker_with_original_provenance(workers):
+async def test_continuation_keeps_only_referenced_provenance_across_redis_workers(workers):
     services, request, calls = page_services(workers)
+    request = request.model_copy(update={"limit": 1})
     first = await services[0].search(request, scope=workers.scope)
-    assert {row["pmid"] for row in first.records} == {"1", "2"} and first.next_cursor
+    assert len(first.records) == 1 and first.next_cursor
     key = "biomedmcp:result:page:" + digest(first.next_cursor)
     assert 0 < await workers.clients[1].pttl(key) <= 3600000
     second = await services[1].search(
         request.model_copy(update={"cursor": first.next_cursor}), scope=workers.scope
     )
-    assert [row["pmid"] for row in second.records] == ["3"] and second.next_cursor is None
+    assert len(second.records) == 1 and second.next_cursor
+    assert {row["pmid"] for row in first.records + second.records} == {"1", "2"}
+    assert calls == [(0, None)]
+
+    original = set(first.records[0]["evidence_ids"])
+    assert len(original) == 1
+    assert set(second.records[0]["evidence_ids"]) == original
+    assert {proof.evidence_id for proof in second.provenance} == original
+    assert set(second.sections["europepmc"].evidence_ids) == original
+
+    third = await services[0].search(
+        request.model_copy(update={"cursor": second.next_cursor}), scope=workers.scope
+    )
+    assert [row["pmid"] for row in third.records] == ["3"] and third.next_cursor is None
     assert calls == [(0, None), (2, "OPAQUE/+=" + workers.scope)]
-    assert {proof.evidence_id for proof in first.provenance} <= {
-        proof.evidence_id for proof in second.provenance
-    }
-    assert "OPAQUE" not in second.model_dump_json()
+    replacement = set(third.records[0]["evidence_ids"])
+    assert len(replacement) == 1 and not replacement & original
+    assert {proof.evidence_id for proof in third.provenance} == replacement
+    assert set(third.sections["europepmc"].evidence_ids) == replacement
+    assert "OPAQUE" not in third.model_dump_json()
 
 
 async def test_actual_mcp_continuation_moves_between_redis_workers(workers, monkeypatch):

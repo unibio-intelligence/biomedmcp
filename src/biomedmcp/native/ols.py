@@ -177,6 +177,85 @@ async def record(http, identity):
     return term(rows[0], requested_id=identity)
 
 
+async def mondo_version(http):
+    payload = _object(await http.get(BASE + "/ontologies/mondo"))
+    config = _object(payload.get("config"))
+    version = _text(config.get("version"))
+    if payload.get("ontologyId") != "mondo" or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", version):
+        invalid_shape()
+    return version
+
+
+def mondo_identity(row, version):
+    _object(row)
+    identity = _text(row.get("obo_id"))
+    if not re.fullmatch(r"MONDO:\d{7}", identity):
+        invalid_shape()
+    short_form = identity.replace(":", "_")
+    if (
+        row.get("ontology_name") != "mondo" or row.get("ontology_prefix") != "MONDO"
+        or row.get("short_form") != short_form or row.get("is_obsolete") is True
+        or row.get("is_defining_ontology") is False or row.get("iri") not in {
+            "http://purl.obolibrary.org/obo/" + short_form,
+            "https://purl.obolibrary.org/obo/" + short_form,
+        }
+    ):
+        invalid_shape()
+    return {
+        "id": identity, "label": _text(row.get("label")), "source_release": version,
+        "url": "https://purl.obolibrary.org/obo/" + short_form,
+        "attribution": "Mondo Disease Ontology", "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    }
+
+
+async def mondo_search(http, query, limit, offset):
+    version = await mondo_version(http)
+    payload = _object(await http.get(BASE + "/search", params={
+        "q": query, "ontology": "mondo", "rows": limit, "start": offset,
+        "type": "class", "local": "true", "obsoletes": "false",
+    }))
+    rows = collection(payload, ("response", "docs"))
+    response = _object(payload["response"])
+    total, start = _count(response.get("numFound")), _count(response.get("start"))
+    if start != offset or len(rows) != min(limit, max(0, total - offset)):
+        invalid_shape()
+    if _object(payload.get("responseHeader")).get("status") != 0:
+        invalid_shape()
+    if any(row.get("type") != "class" for row in rows):
+        invalid_shape()
+    records = [mondo_identity(row, version) for row in rows]
+    if len({row["id"] for row in records}) != len(records):
+        invalid_shape()
+    await check_mondo_version(http, version)
+    end = offset + len(rows)
+    page = page_payload(
+        records, raw_count=len(rows), total=total, exhausted=end >= total,
+        next_offset=end if end < total else None, exhaustion_basis="total",
+    )
+    return {**page, "source_release": version}
+
+
+async def check_mondo_version(http, expected):
+    if await mondo_version(http) != expected:
+        from ..errors import ResearchError
+
+        raise ResearchError("source_version_changed", "The MONDO release changed during acquisition.", retryable=True)
+
+
+async def mondo_record(http, identity):
+    version = await mondo_version(http)
+    payload = _object(await http.get(BASE + "/ontologies/mondo/terms", params={"obo_id": identity}))
+    rows = collection(payload, ("_embedded", "terms"))
+    if len(rows) != 1 or _object(payload.get("page")).get("totalElements") != 1:
+        invalid_shape()
+    result = mondo_identity(rows[0], version)
+    if result["id"] != identity:
+        invalid_shape()
+    await check_mondo_version(http, version)
+    return result
+
+
 async def gwas_traits(http, query, limit, offset):
     lookup = GWAS_MEASUREMENT_QUERIES.get(" ".join(query.casefold().split()), query)
     payload = _object(await http.get(

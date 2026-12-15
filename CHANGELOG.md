@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.3.1
+
+- Report partial, truncated search coverage when a provider indicates more records than it makes accessible. Keep evidence references bounded across continuation pages.
+- Prefer an exact Orange Book ingredient match for approval lookups. Report a ChEMBL comparison failure when every compound lookup fails.
+- Accept GTEx tissue display names for expression and QTL lookups. Recover omitted mouse transcripts when MyGene returns a single Ensembl annotation.
+- Clarify which batch errors reject the request and which are returned for an individual call.
+- Update the pinned uv release in the container build.
+- Route public drug and disease searches to ChEMBL and MONDO via OLS. Preserve identifier, release and attribution through exact record reads.
+- Select public variant and dossier defaults using the requested identifier and the available source scopes. Report omitted default sections as coverage limits.
+- Distinguish unregistered source operations from scoped access restrictions and identify an upstream HTTP 503 from Europe PMC. Keep the requested literature filters during outages.
+- Add structured trial arm types, selected human target and assay metadata, compound descriptors, human assembly metadata, Atlas tissue comparisons, and UniProt cross-reference reads to the public profile.
+- Add validated ChEMBL descriptor and human-target activity searches, assay-matched compound comparisons, NCBI-inferred human-to-model-organism orthology, and human assembly links for exact BioProjects.
+- Resolve exact FDA Orange Book trade names and application IDs, separate reference products from generic rows, and provide release-bound pagination for generic searches.
+- Normalize copied PubMed IDs, preserve retraction links, and report capacity-limited snapshot recovery without repeating the same result window.
+
 ## 0.3.0
 
 - Read retained evidence in bounded windows with `read_evidence`. Follow returned actions to continue search and related-record pages or to retry eligible dossier sections.

@@ -22,6 +22,12 @@ from .errors import ResearchError, invalid_parameters
 from .runtime import digest
 
 PROVIDERS = json.loads(files("biomedmcp").joinpath("provider_registry.json").read_text())
+GTEX_TISSUE_OPERATIONS = frozenset({"query_expression", "query_qtl"})
+
+
+def tissue_section(operation, params):
+    """get_record names GTEx QTL sections by their qtl_type."""
+    return params.get("qtl_type") if operation == "query_qtl" and params.get("qtl_type") in {"eqtl", "sqtl"} else "expression"
 
 
 @dataclass(frozen=True)
@@ -61,6 +67,14 @@ class SourceAdapters:
         if missing:
             return False, "Required source credentials are not configured."
         return True, None
+
+    @staticmethod
+    async def registered_operation(source, operation):
+        try:
+            module = importlib.import_module(PROVIDERS[source]["module"])
+        except (ImportError, KeyError):
+            return False
+        return any(tool.name == operation for tool in await module.mcp.list_tools())
 
     async def _server(self, source: str):
         ready, reason = self.availability(source)
@@ -113,6 +127,10 @@ class SourceAdapters:
                 validators = {}
                 try:
                     for tool in catalog:
+                        if source == "orange-book" and tool["name"] == "search_generic_equivalents":
+                            from orange_book_mcp.public_products import generic_lookup_schema
+
+                            generic_lookup_schema(tool["input_schema"])
                         schema = deepcopy(tool["input_schema"])
                         schema.setdefault("additionalProperties", False)
                         validator = jsonschema.validators.validator_for(schema)
@@ -148,25 +166,90 @@ class SourceAdapters:
         from .source_licensing import require_operation
 
         require_operation(source, operation)
-        if active() and source == "pdb" and params.get("format", "json") != "json":
-            raise gated()
-        if active() and source == "ensembl" and (
-            params.get("species", "homo_sapiens") != "homo_sapiens"
-            or (params.get("source_assembly"), params.get("target_assembly"))
-            not in (("GRCh37", "GRCh38"), ("GRCh38", "GRCh37"))
+        if (active() and source == "pdb" and operation == "get_structure_info"
+                and params.get("format", "json") != "json"):
+            raise gated(source, message="Use the PDB download operation for coordinate files.")
+        if active() and source == "ensembl":
+            if params.get("species", "homo_sapiens") != "homo_sapiens":
+                raise gated(source)
+            if operation == "get_genome_info":
+                if params.get("info_type", "assembly") not in ("assembly", "karyotype"):
+                    raise gated(source)
+            elif operation == "map_coordinates" and (params.get("source_assembly"), params.get("target_assembly")) not in (
+                ("GRCh37", "GRCh38"), ("GRCh38", "GRCh37")
+            ):
+                raise gated(source)
+            elif (operation == "get_regulatory_elements"
+                    and params.get("element_type", "regulatory") != "regulatory"):
+                raise gated(source, message="The hosted Ensembl route serves regulatory build annotations.")
+        if active() and source == "gtex" and operation == "get_metadata" and (
+            params.get("info_type") not in ("dataset", "tissues")
+            or params.get("dataset_id", "gtex_v10") not in ("gtex_v8", "gtex_v10")
         ):
-            raise gated()
+            raise gated(source)
+        if active() and source == "gtex":
+            if operation == "query_qtl" and params.get("analysis_mode") != "gene_associations":
+                raise gated(source, message="Hosted GTEx QTL queries serve published single-tissue associations.")
+            if operation == "get_annotation" and params.get("entity_type") not in ("exon", "transcript"):
+                raise gated(source)
+        if (active() and source == "ncbi" and operation == "get_taxonomy_data"
+                and params.get("info_type", "info") not in ("info", "lineage")):
+            raise gated(source, message="The hosted taxonomy operation supports names and lineages.")
+        if active() and source == "protein-atlas":
+            from .native.hpa_public import validate_comparison, validate_localization
+
+            if operation == "compare_expression_profiles":
+                validate_comparison(params.get("ensembl_ids"), params.get("tissue"))
+            if operation == "analyze_localization":
+                validate_localization(params.get("ensembl_id"), params.get("search_by_location"))
+        if active() and source == "uniprot":
+            if operation == "compare_proteins" and params.get("comparison_type") != "structure":
+                raise gated(source, message="Hosted protein comparison compares PDB identifiers.")
+            if operation == "analyze_evolution" and params.get("analysis_type") not in {
+                "orthology_references", "phylogeny_references",
+            }:
+                raise gated(source, message="Hosted evolution lookup serves external reference identifiers.")
+        if active() and source == "opentargets" and operation == "query_genetics" and (
+            params.get("query_type") not in ("study", "credible_set")
+            or params.get("include_evidences") or params.get("include_pharmacogenomics")
+        ):
+            raise gated(source, message="The hosted genetics operation serves study and credible-set records.")
+        if active() and source == "opentargets":
+            if operation == "analyze_advanced" and params.get("analysis_type") != "metadata":
+                raise gated(source, message="Hosted advanced analysis serves API and release metadata.")
+            if operation == "analyze_association" and params.get("association_type") != "drug-disease":
+                raise gated(source, message="Hosted association analysis serves drug indications.")
+        if active() and source == "clinical-trials" and operation == "get_trial_statistics" and (
+            params.get("group_by", "phase") not in ("phase", "status", "studyType")
+        ):
+            raise gated(source, message="The hosted statistics operation groups by phase, status or study type.")
+        if (active() and source == "reactome" and operation == "get_pathway_diagram"
+                and not str(params.get("pathway_id", "")).startswith("R-HSA-")):
+            raise gated(source, message="The hosted diagram operation serves human Reactome pathways.")
         if active() and source == "chembl" and (
             params.get("search_type", "name") != "name" or params.get("smiles") is not None
             or params.get("include_structure") is True or params.get("include_properties") is True
         ):
             raise gated()
-        if (source == "orange-book" and operation == "search_generic_equivalents"
-            and not any(
-                isinstance(params.get(key), str) and params[key].strip()
-                for key in ("brand_name", "ingredient")
-            )):
-            raise invalid_parameters()
+        if active() and source == "chembl":
+            if operation == "get_assay_details" and params.get("include_activities"):
+                raise gated(source, message="Hosted assay lookup serves metadata for one exact human assay.")
+            if operation == "analyze_compound_properties" and (
+                not params.get("chembl_id") or params.get("property_type") == "admet"
+            ):
+                raise gated(source, message="Hosted compound analysis serves descriptors for one exact ChEMBL accession.")
+            if operation == "search_targets" and (
+                params.get("organism") not in (None, "Homo sapiens") or params.get("search_by", "name") != "name"
+            ):
+                raise gated(source, message="Hosted ChEMBL target search uses human target names.")
+            if operation == "get_target_details" and (
+                params.get("include_compounds") or params.get("include_pathways") or params.get("activity_type")
+            ):
+                raise gated(source, message="The hosted ChEMBL target route returns identity fields.")
+        if source == "orange-book" and operation == "search_generic_equivalents":
+            from orange_book_mcp.public_products import validate_generic_lookup
+
+            validate_generic_lookup(params.get("brand_name"), params.get("ingredient"))
         if source == "mygene" and operation == "query_genes":
             from .native.mygene_permissions import check_fields
 
@@ -176,9 +259,7 @@ class SourceAdapters:
             and operation == "search_recalls"
             and params.get("recall_type", "drug") != "drug"
         ):
-            raise ResearchError(
-                "source_license_unreleased", "Only drug recall enforcement facts are reviewed."
-            )
+            raise gated(source, message="Only drug recall enforcement is enabled for this operation.")
         self._bounds(params)
         if self.extensions and source in self.extensions.sources:
             if source == "study":
@@ -198,15 +279,54 @@ class SourceAdapters:
             snapshot.validators[operation].validate(params)
         except jsonschema.ValidationError:
             raise invalid_parameters() from None
+        if active() and source == "orange-book" and operation == "search_generic_equivalents":
+            from orange_book_mcp.public_products import validate_generic
+
+            validate_generic(params.get("brand_name"), params.get("ingredient"), params.get("limit", 50),
+                             params.get("offset", 0), params.get("release_sha256"))
+        if source == "chembl":
+            from chembl_mcp.search import SEARCH_OPERATIONS, validate
+
+            if operation in SEARCH_OPERATIONS and (active() or operation == "advanced_property_search"):
+                validate(operation, params)
+        if active() and source == "gtex" and operation in GTEX_TISSUE_OPERATIONS and params.get("tissue_id") is not None:
+            from .native.gtex_tissues import tissue_id
+
+            tissue_id(params["tissue_id"], tissue_section(operation, params))
         if source == "ncbi":
             from ncbi_mcp.datasets import validate_operation
 
             validate_operation(operation, params)
+            if active():
+                from .native.ncbi_public import (
+                    ASSEMBLY_OPERATIONS,
+                    ASSOCIATION_OPERATIONS,
+                    validate_assembly_scope,
+                    validate_association_scope,
+                )
+
+                if operation in ASSEMBLY_OPERATIONS:
+                    validate_assembly_scope(operation, params)
+                if operation in ASSOCIATION_OPERATIONS:
+                    validate_association_scope(operation, params)
 
     async def call(self, source: str, operation: str, params: dict[str, Any]) -> Any:
         from .public_release import active, project_pdb_metadata
 
         await self.validate(source, operation, params)
+        if active() and source == "gtex" and operation in GTEX_TISSUE_OPERATIONS and params.get("tissue_id") is not None:
+            from .native.gtex_tissues import tissue_id
+
+            params = {**params, "tissue_id": tissue_id(params["tissue_id"], tissue_section(operation, params))}
+        if active() and source == "ncbi":
+            if operation == "find_orthologs":
+                params = {**params, "max_results": 25}
+            if operation == "search_project_sample":
+                params = {**params, "include_metadata": False}
+        if source == "chembl" and operation == "search_targets" and active():
+            params = {**params, "organism": "Homo sapiens"}
+        if source == "ensembl" and operation == "get_regulatory_elements" and active():
+            params = {**params, "element_type": "regulatory"}
         if self.extensions and source in self.extensions.sources:
             return await self.extensions.call(source, operation, params)
         server = await self._server(source)
@@ -227,7 +347,46 @@ class SourceAdapters:
 
             data = projection(source, data)
         if source == "pdb" and active():
-            data = project_pdb_metadata(data)
+            data = project_pdb_metadata(operation, data)
+        if source == "reactome" and operation == "get_pathway_diagram" and active():
+            data.update(attribution="Reactome Pathway Database",
+                        license="CC-BY-4.0",
+                        license_url="https://creativecommons.org/licenses/by/4.0/",
+                        modifications="The provider diagram and external assets are unmodified.")
+        if source == "gtex" and active():
+            if (operation == "query_expression" and params.get("tissue_id") is not None
+                    and any(row.get("tissueSiteDetailId") != params["tissue_id"] for row in data.get("data", []))):
+                raise ResearchError("identity_mismatch", "GTEx returned a different tissue.")
+            if operation == "get_metadata":
+                from .public_release import project_gtex_metadata
+
+                data = project_gtex_metadata(params["info_type"], params.get("dataset_id", "gtex_v10"), data)
+            if operation in {"get_annotation", "query_qtl"}:
+                from .public_release import project_gtex_records
+
+                data = project_gtex_records(operation, params, data)
+        if source == "chembl" and operation in {"search_targets", "get_target_details"} and active():
+            from .public_release import project_chembl_targets
+
+            data = project_chembl_targets(operation, params, data)
+        if source == "ensembl" and operation == "get_regulatory_elements" and active():
+            from .public_release import project_ensembl_regulatory
+
+            data = project_ensembl_regulatory(data)
+        if source == "ncbi" and active():
+            from .native.ncbi_public import (
+                ASSEMBLY_OPERATIONS,
+                project_assembly_reports,
+                project_bioproject,
+                project_orthology,
+            )
+
+            if operation in ASSEMBLY_OPERATIONS:
+                data = project_assembly_reports(data, operation, params)
+            if operation == "find_orthologs":
+                data = project_orthology(data, params)
+            if operation == "search_project_sample":
+                data = project_bioproject(data, params)
         return data
 
     @staticmethod

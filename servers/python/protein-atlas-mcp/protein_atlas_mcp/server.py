@@ -157,6 +157,13 @@ async def analyze_localization(
     Args:
         ensembl_id: Ensembl gene ID (e.g., 'ENSG00000141510' for TP53)
     """
+    from biomedmcp.public_release import active
+
+    if active():
+        from biomedmcp.native.hpa_public import localization
+        from biomedmcp.native.http import ProviderHTTP
+
+        return await localization(ProviderHTTP(), ensembl_id, include_reliability, search_by_location)
     endpoint = f"{ensembl_id}.xml"
     result = await atlas_api_request(endpoint)
     return {
@@ -229,6 +236,13 @@ async def compare_expression_profiles(ensembl_ids: List[str], tissue: Optional[s
     Args:
         ensembl_ids: List of Ensembl gene IDs (e.g., ['ENSG00000141510', 'ENSG00000139618'])
     """
+    from biomedmcp.public_release import active
+
+    if active():
+        from biomedmcp.native.hpa_public import compare_expression
+        from biomedmcp.native.http import ProviderHTTP
+
+        return await compare_expression(ProviderHTTP(), ensembl_ids, tissue)
     if not 1 <= len(ensembl_ids) <= 10 or len(set(ensembl_ids)) != len(ensembl_ids):
         raise ResearchError("invalid_parameters", "Select 1–10 distinct human Ensembl genes.")
     for ensembl_id in ensembl_ids:

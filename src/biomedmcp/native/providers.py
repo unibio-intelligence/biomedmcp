@@ -56,10 +56,10 @@ class NativeProviders:
         public = public_release_active()
         if source == "mygene" and public and operation == "query_genes" and (fields := params.get("fields")):
             params["fields"] = ",".join(field for field in fields.split(",") if field not in {"go", "uniprot"})
-        if source == "gtex" and public and (
+        if source == "gtex" and public and operation == "query_expression" and (
             params.get("query_type") != "gene_median" or params.get("dataset_id") not in {"gtex_v8", "gtex_v10"}
         ):
-            raise gated()
+            raise gated(source)
         if source == "uniprot" and public and operation == "query_proteins":
             params.update(fields=["accession", "id", "protein_name", "gene_names", "organism_name",
                                   "organism_id", "length", "reviewed"], include_features=False)
@@ -76,6 +76,8 @@ class NativeProviders:
         value = await self.adapters.call(source, operation, params)
         if await self.trial_data_timestamp() != processed_at:
             raise ResearchError("source_version_changed", "The trial registry changed during acquisition. Retry the same query.", retryable=True)
+        if operation in {"get_trial_statistics", "compare_trials"}:
+            return {**value, "source_release": processed_at}
         if operation == "search_studies":
             return {**{key: value[key] for key in ("nextPageToken", "totalCount") if key in value},
                     "studies": [project_trial(row, processed_at) for row in collection(value, ("studies",))],
@@ -92,6 +94,46 @@ class NativeProviders:
         except ValueError:
             invalid_shape()
         return processed_at
+
+    async def trial_arms(self, value):
+        from clinical_trials_mcp.contracts import CONTRACT
+
+        from ..trial_records import module
+
+        identity = identifier(value, r"NCT\d{8}", "Use a ClinicalTrials.gov NCT identifier.")
+        timestamp = await self.trial_data_timestamp()
+        url = f"https://clinicaltrials.gov/api/v2/studies/{identity}"
+        payload = await self.http.get(url, params={"fields": "NCTId,ArmGroupType,InterventionType"})
+        if not isinstance(payload, dict):
+            invalid_shape()
+        protocol = module(payload, "protocolSection")
+        if module(protocol, "identificationModule").get("nctId") != identity:
+            invalid_shape()
+        arms = module(protocol, "armsInterventionsModule")
+        if not arms:
+            raise ResearchError("source_unavailable", "The registry did not supply the arm and intervention module.")
+
+        def types(key, enum):
+            rows = arms.get(key)
+            if rows is None:
+                return None
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                invalid_shape()
+            allowed = CONTRACT["components"]["schemas"][enum]["enum"]
+            result = [row.get("type") for row in rows]
+            if any(value is not None and value not in allowed for value in result):
+                invalid_shape()
+            return result
+
+        result = {
+            "nct_id": identity, "source_release": timestamp,
+            "url": f"https://clinicaltrials.gov/study/{identity}",
+            "arm_types": types("armGroups", "ArmGroupType"),
+            "intervention_types": types("interventions", "InterventionType"),
+        }
+        if await self.trial_data_timestamp() != timestamp:
+            raise ResearchError("source_version_changed", "The trial registry changed during acquisition.", retryable=True)
+        return result
 
     async def drug_ingredient(self, value):
         async def molecule(accession):
@@ -200,8 +242,17 @@ class NativeProviders:
                 limit=limit,
                 offset=offset,
             )
+        if entity == "drug" and source == "chembl":
+            result = await self.adapter("chembl", "search_compounds", query=query, limit=limit, offset=offset)
+            rows = collection(result, ("molecules",))
+            return {
+                "records": [{**row, "id": row["molecule_chembl_id"]} for row in rows],
+                "source_release": result["source_release"], "total": result["total"],
+            }
         if entity == "drug":
             return await self.adapter("mychem", "search_chemical", q=query, size=limit, from_=offset)
+        if entity == "disease" and source == "ols":
+            return await ols.mondo_search(self.http, query, limit, offset)
         if entity == "disease":
             return await self.adapter("mydisease", "search_disease", q=query, size=limit, from_=offset)
         if entity == "phenotype":
@@ -424,6 +475,14 @@ class NativeProviders:
 
         value = await fda_api_request(path, search=query, limit=limit, skip=offset)
         rows = collection(value, ("results",))
+        if path == "drug/shortages" and public_release_active():
+            meta = value.get("meta", {})
+            return {
+                "records": project_fda_facts(path, rows),
+                "source_release": meta.get("last_updated") if isinstance(meta, dict) else None,
+                "url": "https://open.fda.gov/apis/drug/drugshortages/",
+                "coverage": {"scope": "One FDA source window of reported shortage and availability facts."},
+            }
         return project_fda_facts(path, rows) if public_release_active() else rows
 
     async def pgx(self, focus, section, filters=None, limit=10, offset=0, *, discovery=False):
@@ -590,7 +649,9 @@ class NativeProviders:
                 ),
             )
         if entity == "trial":
-            identifier(value, r"NCT\d{8}", "Use a ClinicalTrials.gov NCT identifier.")
+            from ..trial_records import trial_identifier
+
+            value = trial_identifier(value)
             result = await once(
                 context,
                 ("trial", value),
@@ -599,7 +660,7 @@ class NativeProviders:
                     "get_study_details",
                     nct_id=value,
                     include_full_protocol=True,
-                    include_results=True,
+                    include_results=not public_release_active(),
                 ),
             )
             record = trial_record(result, "clinical-trials")
@@ -610,12 +671,23 @@ class NativeProviders:
             return await self.regulatory.ema(value)
         if entity == "drug" and source == "who":
             return await self.regulatory.who(value)
+        if entity == "drug" and source == "chembl":
+            identity = identifier(value, CHEMBL_ID, "Use an exact ChEMBL compound accession.").upper()
+            row = await self.adapter("chembl", "get_compound_details", chembl_id=identity)
+            return {**row, "id": identity}
+        if entity == "drug" and source == "orange-book":
+            return await once(context, ("orange-book-approval", value), lambda: self.adapter(
+                "orange-book", "search_products", approval_identifier=value, limit=25,
+            ))
         if entity == "drug":
             return await once(
                 context,
                 ("drug", value),
                 lambda: self.adapter("mychem", "get_chemical_by_id", chemical_id=value, dotfield=False),
             )
+        if entity == "disease" and source == "ols":
+            identity = identifier(value, r"MONDO:\d{7}", "Use an exact MONDO disease accession.")
+            return await ols.mondo_record(self.http, identity)
         if entity == "disease":
             return await once(
                 context,
@@ -768,6 +840,14 @@ class NativeProviders:
                             freshness=request.freshness,
                         )
                     return result
+                if name == "druggability" and public_release_active():
+                    from .opentargets import public_tractability
+
+                    return await public_tractability(self.http, gene["qualified_identity"], ensembl)
+                if name == "target_evidence" and public_release_active():
+                    from .opentargets import public_target_evidence
+
+                    return await public_target_evidence(self.http, gene["qualified_identity"], ensembl)
                 from .opentargets import disease_associations, druggability, target_profile
 
                 async def acquired_target():
@@ -799,13 +879,19 @@ class NativeProviders:
                     "reactome", "find_pathways_by_gene", gene=value, species=str(request.species)
                 )
             if name == "protein":
-                return await self.adapter(
-                    "uniprot",
-                    "query_proteins",
-                    query=f"gene_exact:{value} AND organism_id:{request.species}",
-                    query_type="advanced",
-                    limit=10,
-                )
+                from .gene_proteins import FIELDS, qualified_proteins
+
+                if public_release_active() and request.species != 9606:
+                    raise gated("uniprot", message="Hosted UniProt gene-to-protein lookup requires a human gene.")
+                # Only this qualified route reads stable cross-references, then
+                # projects the verified join before the result can be cached.
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", value):
+                    raise ResearchError("unresolved_identity", "No usable primary gene symbol for UniProt lookup.")
+                rows = await self.adapters.call("uniprot", "query_proteins", {
+                    "query": f"gene_exact:{value} AND organism_id:{request.species}",
+                    "query_type": "advanced", "fields": FIELDS, "limit": 10,
+                })
+                return qualified_proteins(rows, gene["qualified_identity"])
             if name == "constraint":
                 from .gnomad import constraint
 
@@ -928,6 +1014,8 @@ class NativeProviders:
             if name == "annotations":
                 return await self.annotations(value)
         if entity == "trial":
+            if name == "arms" and public_release_active():
+                return await self.trial_arms(value)
             data = await self.record("trial", value, context=context)
             raw = data.get("study", data)
             protocol = raw.get("protocolSection", raw.get("protocol", {}))
@@ -949,6 +1037,7 @@ class NativeProviders:
                 return {**module, "source_release": data["source_release"], "url": data["url"]}
             return module
         if entity == "drug":
+            value = value.strip()
             if name == "label" and source == "dailymed":
                 return await self.regulatory.daily_med(value)
             if name in {"label", "regulatory", "safety", "shortage"}:
@@ -985,6 +1074,8 @@ class NativeProviders:
                     "mychem", operation, **{"chemical_id" if name == "indications" else "drug_id": value}
                 )
             if name == "approvals":
+                if public_release_active():
+                    return await self.record("drug", value, context=context, source="orange-book")
                 result = await self.adapter("orange-book", "search_products", ingredient=value, limit=25)
                 return {**result, "warnings": [
                     *result.get("warnings", []),
@@ -1031,12 +1122,19 @@ class NativeProviders:
                 }[name]
                 return await self.adapter("mydisease", operation, disease_id=value)
         if entity == "pathway":
-            return await self.adapter(
+            if public_release_active() and not value.startswith("R-HSA-"):
+                raise gated("reactome")
+            result = await self.adapter(
                 "reactome",
                 "get_pathway_info",
                 pathway_id=value,
                 detail_level="participants" if name == "genes" else "hierarchy",
             )
+            if public_release_active():
+                from ..public_release import project_reactome_members
+
+                return project_reactome_members(value, name, result)
+            return result
         if entity == "pgx":
             return await self.pgx(value, name)
         if entity == "protein":
@@ -1065,6 +1163,19 @@ class NativeProviders:
                 )
                 return await complexportal.acquire(self.http, identity, **params)
             if name == "structures":
+                if public_release_active():
+                    from uniprot_mcp.server import public_references
+
+                    if request.species != 9606:
+                        raise ResearchError("unsupported_species", "Hosted structure links require a human protein.")
+                    record = await public_references(value, "xref_pdb", "PDB")
+                    rows = record["uniProtKBCrossReferences"]
+                    return {
+                        "primary_accession": record["primaryAccession"], "source_release": record["source_release"],
+                        "url": f"https://www.uniprot.org/uniprotkb/{record['primaryAccession']}/entry",
+                        "records": rows,
+                        "warnings": [] if rows else ["UniProt supplied no PDB cross-references for this entry."],
+                    }
                 data = await self.record("protein", value, context=context)
                 return [
                     r

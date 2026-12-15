@@ -316,21 +316,33 @@ async def test_explicit_empty_statistics_are_zero_acquired_matches(trials_http):
     assert result["coverage"]["acquired_studies"] == 0 and result["coverage"]["complete"]
 
 
-async def test_actual_mcp_statistics_recovery_retains_filters_and_counts_are_per_window(trials_http):
+@pytest.mark.source_permissions
+@pytest.mark.parametrize("scoped", [False, True])
+async def test_actual_mcp_statistics_recovery_retains_filters_and_counts_are_per_window(
+    trials_http, monkeypatch, scoped
+):
+    if scoped:
+        monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     calls = 0
 
     def response(request):
         nonlocal calls
+        if request.url.path == "/api/v2/version":
+            return httpx.Response(200, json={"dataTimestamp": "2026-12-11T10:00:00"})
+        documented_request(request)
         calls += 1
         assert request.url.params["query.cond"] == "lung cancer"
         assert request.url.params["filter.advanced"] == "AREA[Phase]PHASE3"
+        if scoped:
+            assert "Phase" in request.url.params["fields"].split(",")
+            assert "OutcomesModule" not in request.url.params["fields"].split(",")
         if calls == 1:
             assert "pageToken" not in request.url.params
             return httpx.Response(200, json={"studies": [], "totalCount": 1, "nextPageToken": "NEXT"})
         assert request.url.params["pageToken"] == "NEXT"
         return httpx.Response(200, json={"studies": [STUDY]})
 
-    _, requests = trials_http(response)
+    _, requests = trials_http(response, inspect=False)
     async with Client(create_server(service=ResearchService())) as client:
         first = (
             await client.call_tool(
@@ -354,7 +366,10 @@ async def test_actual_mcp_statistics_recovery_retains_filters_and_counts_are_per
         data = second["sections"]["clinical-trials"]["data"]
         assert data["counts"] == {"PHASE2": 1, "PHASE3": 1}
         assert data["total_count"] is None and data["coverage"]["acquired_studies"] == 1
-    assert len(requests) == 2
+        if scoped:
+            assert second["provenance"][0]["source_version"] == "2026-12-11T10:00:00"
+    assert calls == 2
+    assert len(requests) == (6 if scoped else 2)
 
 
 @pytest.mark.parametrize("snapshot_available", [True, False])

@@ -23,6 +23,7 @@ def summarize_records(records):
         "journal",
         "book_title",
         "publication_form",
+        "retraction_links",
     }
     for record in records:
         kind = record.get("record_type")

@@ -1,5 +1,7 @@
 """Public operation surface: entity records, advanced analyses, associations and genetics."""
 
+import re
+
 from biomedmcp.errors import ResearchError
 from biomedmcp.native.opentargets import acquire_section
 from biomedmcp.native.opentargets_variant_evidence import credible_window, cursor_parameter, window
@@ -20,6 +22,9 @@ from biomedmcp.native.opentargets_workflows import (
     study_credible_sets,
     unit_interval,
 )
+from biomedmcp.native.shapes import invalid_shape
+from biomedmcp.public_release import active as public_release_active
+from biomedmcp.public_release import gated
 
 from .composite import DRUG_RECORD, CompositeTools, chosen_sections, drug_indications, drug_mechanisms
 from .drug.safety import DrugSafetyApi
@@ -60,6 +65,10 @@ CREDIBLE_SET = (
 )
 API_METADATA = (
     "query ApiMetadata{meta{name product apiVersion{x y z suffix} dataVersion{year month iteration}}}"
+)
+PUBLIC_DRUG_INDICATIONS = (
+    "query($id:String!){meta{dataVersion{year month iteration}} drug(chemblId:$id){id "
+    "indications{count rows{id maxClinicalStage disease{id name}}}}}"
 )
 SEARCH_DRUGS = (
     'query SearchDrugs($queryString:String!,$size:Int!){search(queryString:$queryString,entityNames:["drug"],'
@@ -153,6 +162,8 @@ class UnifiedTools:
         advanced_request(
             analysis_type, entity_ids, disease_id, similarity_criteria, comparison_aspects, threshold, limit
         )
+        if public_release_active() and analysis_type != "metadata":
+            raise gated("opentargets", message="Hosted advanced analysis serves API and release metadata.")
         if analysis_type == "compare":
             return await self._composite.compare_targets(client, entity_ids, comparison_aspects)
         if analysis_type == "similar":
@@ -190,6 +201,31 @@ class UnifiedTools:
         bounded(limit)
         unit_interval(min_score)
         cursor_parameter(evidence_cursor)
+        if public_release_active():
+            if association_type != "drug-disease":
+                raise gated("opentargets", message="Hosted association analysis serves drug indications.")
+            if (
+                not re.fullmatch(r"CHEMBL[1-9][0-9]*", source_id) or not 1 <= limit <= 25
+                or any(value is not None for value in (target_id, evidence_types, filters, ranking_strategy, evidence_cursor))
+                or min_score != 0.0 or not include_biomarkers
+            ):
+                invalid_request()
+            data = await client._query(PUBLIC_DRUG_INDICATIONS, {"id": source_id})
+            indications = data["drug"]["indications"]
+            if indications is None:
+                raise ResearchError("source_unavailable", "Open Targets did not supply an indication collection.")
+            rows, count = indications["rows"], indications["count"]
+            if not isinstance(rows, list) or count < len(rows) or len({row["id"] for row in rows}) != len(rows):
+                invalid_shape()
+            version = data["meta"]["dataVersion"]
+            return {
+                "record_type": "opentargets_drug_indications", "drug_id": source_id,
+                "url": f"https://platform.opentargets.org/drug/{source_id}",
+                "source_release": ".".join(version[key] for key in ("year", "month", "iteration") if version[key]),
+                "records": rows[:limit],
+                "coverage": {"provider_total": count, "returned_rows": min(len(rows), limit)},
+                "warnings": ["Clinical stages are source-reported and do not establish approval or efficacy."],
+            }
         if association_type == "target-disease":
             if target_id is None or filters is not None or ranking_strategy is not None:
                 invalid_request()

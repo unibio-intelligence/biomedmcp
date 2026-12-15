@@ -9,11 +9,11 @@ from contextlib import nullcontext
 from pydantic import ValidationError
 
 from .content_boundary import mark_source_data
-from .errors import ResearchError, error_result, invalid_parameters
+from .errors import SOURCE_ACCESS_ERRORS, ResearchError, error_result, invalid_parameters
 from .output_contracts import batch_outcome, validate_output
 from .public_catalog import ADAPTERS, native_request, public_capabilities, validated_action
-from .public_release import GRANTS, check_input, gated
 from .public_release import active as public_release_active
+from .public_release import check_input, gated
 from .receipts import attach_receipt, participating_sources
 from .request_telemetry import phase, request_trace
 from .runtime import deadline_share, operation_deadline, remaining_budget
@@ -46,7 +46,7 @@ async def finalize(service, result, *, scope, operation, arguments):
             # evidence or executing the suggested request.
             await prepare(service, action["tool"], action["arguments"], scope=scope)
         except ResearchError as exc:
-            if public_release_active() and exc.code == "source_license_unreleased":
+            if public_release_active() and exc.code in SOURCE_ACCESS_ERRORS:
                 continue
             raise ResearchError(
                 "invalid_output", "The service generated an invalid follow-up request."
@@ -75,10 +75,15 @@ def recovery_actions(result, operation, arguments):
     )
     actions = [{"tool": "read_evidence", "arguments": {"uri": uri}} for uri in uris]
     unavailable = not actions and any(item.get("snapshot_status") == "unavailable" for item in recovery)
+    capacity = [item for item in recovery if item.get("reason") == "snapshot_storage_capacity"]
+    for item in capacity:
+        item["followup_status"] = "terminal_for_snapshot"
+    if capacity:
+        result.warnings.append("The snapshot could not be retained. Follow any listed source-page actions for additional records.")
     if unavailable and operation == "build_dossier":
         result.warnings.append("Retained evidence is unavailable. Use the listed section actions or repeat the dossier.")
     if (
-        unavailable
+        unavailable and not capacity
         and operation in {"get_record", "get_variant_evidence", "search_literature",
                           "search_records", "search_trials", "query_source"}
         and not arguments.get("cursor")
@@ -91,22 +96,21 @@ def recovery_actions(result, operation, arguments):
 
 
 async def prepare(service, operation, arguments, *, scope):
-    if public_release_active():
-        source = arguments.get("source") if isinstance(arguments, dict) else None
-        source_operation = arguments.get("operation") if isinstance(arguments, dict) else None
-        if operation == "analyze_study" or (
-            operation == "query_source" and isinstance(source, str) and isinstance(source_operation, str)
-            and source_operation not in GRANTS.get(source, ())
-        ):
-            raise gated(source)
+    if public_release_active() and operation == "analyze_study":
+        raise gated("study")
     if operation == "read_evidence":
         from .recovery import parse_uri
 
         uri = validate_utility(operation, arguments).uri
         parse_uri(uri)
         return lambda: service.read_evidence(uri, scope=scope)
+    scoped_variant_defaults = False
     try:
         model = ADAPTERS[operation].validate_python(arguments)
+        scoped_variant_defaults = (
+            public_release_active() and operation == "get_variant_evidence"
+            and "sections" not in model.model_fields_set and not model.sources
+        )
         operation, model = native_request(operation, model)
     except ValidationError as exc:
         error = invalid_parameters(exc)
@@ -114,14 +118,9 @@ async def prepare(service, operation, arguments, *, scope):
             (operation in {"get_record", "search_records"} and arguments.get("entity") == "sequence")
             or (operation == "query_source" and arguments.get("source") == "ncbi-records")
         ):
-            from .source_licensing import availability
+            from .source_licensing import require
 
-            allowed, reason = availability("ncbi-records")
-            if not allowed:
-                raise ResearchError(
-                    "source_license_unreleased", reason,
-                    correction="Sequence repository acquisition is unavailable on this deployment. Inspect get_capabilities(entity='sequence') for the route status.",
-                ) from None
+            require("ncbi-records")
             error.correction = "Use the ncbi-records query_source operation shown in get_capabilities(source='ncbi-records')."
         if (
             operation == "get_record"
@@ -136,6 +135,16 @@ async def prepare(service, operation, arguments, *, scope):
         raise invalid_parameters() from None
     if operation in {"search", "get"}:
         function = getattr(service, operation)
+        if scoped_variant_defaults:
+            model, limits = service.reviewed_defaults(model)
+            await function(model, scope=scope, _plan_only=True)
+
+            async def get_with_coverage():
+                result = await function(model, scope=scope)
+                service.note_default_coverage(result, limits)
+                return result
+
+            return get_with_coverage
         await function(model, scope=scope, _plan_only=True)
         return lambda: function(model, scope=scope)
     function = service.source if operation == "query_source" else getattr(service, operation)
@@ -209,7 +218,7 @@ async def _execute(service, operation, arguments, *, scope):
                     raise invalid_parameters()
                 prepared.append(await prepare(service, request.operation, request.arguments, scope=scope))
             except ResearchError as exc:
-                if public_release_active() and exc.code == "source_license_unreleased":
+                if public_release_active() and exc.code in SOURCE_ACCESS_ERRORS:
                     prepared.append(exc)
                     continue
                 for field in exc.details:

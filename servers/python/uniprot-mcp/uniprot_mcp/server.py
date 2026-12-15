@@ -105,6 +105,35 @@ async def uniprot_api_request(endpoint: str, params: dict | None = None) -> dict
             return value
 
 
+async def public_references(accession, field, database):
+    from biomedmcp.native.shapes import invalid_shape
+    from biomedmcp.public_release import gated
+
+    preflight("analyze_evolution", {"accession": accession})
+    record = await uniprot_api_request(f"uniprotkb/{accession}", {
+        "format": "json", "fields": f"id,organism_id,{field}",
+    })
+    if record.get("organism", {}).get("taxonId") != 9606:
+        raise gated("uniprot", message="Hosted cross-references require a human protein.")
+    references = []
+    for ref in record.get("uniProtKBCrossReferences", []):
+        if ref["database"] != database:
+            continue
+        accession_id = ref["id"]
+        pattern = r"[1-9][A-Z0-9]{3}" if database == "PDB" else r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}"
+        if not _re.fullmatch(pattern, accession_id):
+            invalid_shape()
+        row = {"database": database, "id": accession_id}
+        if database == "PDB":
+            row["url"] = f"https://www.rcsb.org/structure/{accession_id}"
+        references.append(row)
+    return {
+        "primaryAccession": record["primaryAccession"], "source_release": record["source_release"],
+        "organism": {"taxonId": 9606},
+        "uniProtKBCrossReferences": references,
+    }
+
+
 def safe_error(exc):
     """Nested peer failures retain controlled classification, never raw causes."""
     if isinstance(exc, ResearchError):
@@ -231,6 +260,9 @@ async def query_proteins(
                     total=numeric_total(response.headers.get("x-total-results")),
                 )
                 result = {"results": packed["records"], "_provider_page": packed["_provider_page"]}
+                release = response.headers.get("x-uniprot-release", "")
+                if _re.fullmatch(r"[0-9]{4}_[0-9]{2}", release):
+                    result["source_release"] = release
     else:
         result = await uniprot_api_request(endpoint, params)
     return {"query": query, "query_type": query_type, **result}
@@ -275,6 +307,14 @@ async def analyze_evolution(
 ) -> dict:
     """Retrieve UniProt similarity annotations or external orthology/phylogeny references; no relationship or tree inference."""
     preflight("analyze_evolution", {"accession": accession})
+    from biomedmcp.public_release import active, gated
+
+    if active():
+        databases = {"orthology_references": "OrthoDB", "phylogeny_references": "PhylomeDB"}
+        if analysis_type not in databases:
+            raise gated("uniprot", message="Hosted evolution lookup serves external reference identifiers.")
+        record = await public_references(accession, EVOLUTION_FIELDS[analysis_type], databases[analysis_type])
+        return evolution(record, accession, analysis_type)
     result = await uniprot_api_request(
         f"uniprotkb/{accession}",
         {"format": "json", "fields": "id,organism_id," + EVOLUTION_FIELDS[analysis_type]},
@@ -451,10 +491,15 @@ async def compare_proteins(
 ) -> dict:
     """Compare exact sequences, literal FUNCTION annotations, or PDB reference IDs for 2–5 distinct UniProt accessions. Retain failed peers and input locators; no alignment or structural equivalence inference."""
     preflight("compare_proteins", {"accessions": accessions})
+    from biomedmcp.public_release import active, gated
+
+    scoped = active()
+    if scoped and comparison_type != "structure":
+        raise gated("uniprot", message="Hosted protein comparison compares PDB identifiers.")
     results = []
     for accession in accessions:
         try:
-            record = await uniprot_api_request(
+            record = await public_references(accession, "xref_pdb", "PDB") if scoped else await uniprot_api_request(
                 f"uniprotkb/{accession}",
                 {"format": "json", "fields": "id,organism_id," + COMPARISON_FIELDS[comparison_type]},
             )

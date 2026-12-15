@@ -53,7 +53,7 @@ To get more results, follow the continuation in the response. If a result includ
 }
 ```
 
-## A known trial's protocol and posted results
+## A known trial's registry metadata and results-posting flag
 
 ```json
 {

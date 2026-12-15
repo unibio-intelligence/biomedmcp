@@ -590,6 +590,10 @@
                 "default": null,
                 "description": "Filter by ChEMBL compound ID"
               },
+              "offset": {
+                "default": 0,
+                "type": "integer"
+              },
               "target_chembl_id": {
                 "anyOf": [
                   {
@@ -742,7 +746,7 @@
             "properties": {
               "limit": {
                 "default": 25,
-                "description": "Number of results to return (1-1000)",
+                "description": "Number of results to return (1-25)",
                 "type": "integer"
               },
               "max_hba": {
@@ -817,9 +821,14 @@
                 "default": null,
                 "description": "Minimum molecular weight (Da)"
               },
+              "offset": {
+                "default": 0,
+                "description": "Position from the previous provider window",
+                "type": "integer"
+              },
               "ro5_compliant": {
                 "default": false,
-                "description": "Only return Lipinski Rule of Five compliant compounds",
+                "description": "Keep compounds with at most one reported Rule of Five violation",
                 "type": "boolean"
               }
             },
@@ -3386,13 +3395,44 @@
           "name": "get_therapeutic_equivalence"
         },
         {
-          "description": "Find generic equivalents for a brand name drug or ingredient.",
+          "description": "Find generic equivalents for an Orange Book brand or active ingredient.\nSet exactly one nonblank field, brand_name or ingredient. Omit the other\nfield or set it to null.",
           "input_schema": {
             "additionalProperties": false,
+            "oneOf": [
+              {
+                "properties": {
+                  "brand_name": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "ingredient": {
+                    "type": "null"
+                  }
+                },
+                "required": [
+                  "brand_name"
+                ]
+              },
+              {
+                "properties": {
+                  "brand_name": {
+                    "type": "null"
+                  },
+                  "ingredient": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ingredient"
+                ]
+              }
+            ],
             "properties": {
               "brand_name": {
                 "anyOf": [
                   {
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   {
@@ -3405,6 +3445,7 @@
               "ingredient": {
                 "anyOf": [
                   {
+                    "pattern": "\\S",
                     "type": "string"
                   },
                   {
@@ -3418,6 +3459,21 @@
                 "default": 50,
                 "description": "Maximum results (default: 50)",
                 "type": "integer"
+              },
+              "offset": {
+                "default": 0,
+                "type": "integer"
+              },
+              "release_sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "type": "object"
@@ -3808,11 +3864,11 @@
         "reason": "Reactome database records are CC0. Pathway illustrations use CC-BY-4.0 and require attribution.",
         "public_profile": {
           "license": "CC0-1.0",
-          "scope": "Pathway database records and membership only",
+          "scope": "Pathway database records, membership, and separately attributed pathway diagrams",
           "evidence": [
             "https://reactome.org/license"
           ],
-          "reason": "This profile includes database records and excludes illustrations."
+          "reason": "The profile serves CC0 database records and unmodified pathway graphics under CC BY 4.0, with attribution and a license link on each diagram result."
         },
         "byok": "not_applicable"
       },

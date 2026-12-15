@@ -5,6 +5,7 @@ The dated provider introspection is an API structure snapshot, not a data pin.
 
 import json
 import math
+import re
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -406,6 +407,101 @@ tissueBiosampleFromSource celltypeBiosampleFromSource tissueBiosample{biosampleI
 safetyLiabilities{event effects{direction dosing} datasource} tractability{label modality value}"""
 ASSOCIATION_FIELDS = "count rows{disease{id name} score datatypeScores{id score}}"
 TARGET_QUERY = "query($id:String!){target(ensemblId:$id){" + TARGET_FIELDS + "}}"
+PUBLIC_TRACTABILITY_QUERY = (
+    "query($id:String!){target(ensemblId:$id){id approvedSymbol tractability{label modality value}}}"
+)
+PUBLIC_EVIDENCE_QUERY = (
+    "query($id:String!){meta{dataVersion{year month iteration}} "
+    "target(ensemblId:$id){id approvedSymbol approvedName biotype pathways{pathwayId}}}"
+)
+CLINICAL_TRACTABILITY = frozenset({"Approved Drug", "Advanced Clinical", "Phase 1 Clinical"})
+PUBLIC_TRACTABILITY_SOURCES = {
+    ("SM", "Structure with Ligand"): "Protein Data Bank",
+    ("AB", "UniProt loc high conf"): "UniProt",
+    ("AB", "UniProt loc med conf"): "UniProt",
+    ("AB", "GO CC high conf"): "Gene Ontology",
+    ("AB", "GO CC med conf"): "Gene Ontology",
+}
+
+
+async def public_target_evidence(http, identity, ensembl):
+    from opentargets_mcp.queries import ENDPOINT
+
+    if identity.get("species") != 9606:
+        raise ResearchError("unsupported_species", "Public target evidence requires a human target.")
+    wire, _, _ = plan(PUBLIC_EVIDENCE_QUERY)
+    variables = {"id": ensembl}
+    payload = await http.post(ENDPOINT, {"query": wire, "variables": variables})
+    data = response(payload, PUBLIC_EVIDENCE_QUERY, variables)
+    target = data["target"]
+    if target["approvedSymbol"] != identity["symbol"]:
+        raise ResearchError("identity_mismatch", "Open Targets returned a different target symbol.")
+    ids = [row["pathwayId"] for row in target["pathways"]]
+    if any(not isinstance(value, str) or not re.fullmatch(r"R-HSA-[1-9]\d*", value) for value in ids):
+        invalid_shape()
+    version = data["meta"]["dataVersion"]
+    parts = [version["year"], version["month"]]
+    if version["iteration"] is not None:
+        parts.append(version["iteration"])
+    if any(not isinstance(part, str) or not re.fullmatch(r"[0-9]{1,4}", part) for part in parts):
+        invalid_shape()
+    ids = list(dict.fromkeys(ids))
+    return {
+        "record_type": "opentargets_target_evidence",
+        "qualified_identity": identity, "approved_name": target["approvedName"], "biotype": target["biotype"],
+        "url": f"https://platform.opentargets.org/target/{ensembl}",
+        "source_release": ".".join(parts),
+        "pathways": [{"id": key, "url": f"https://reactome.org/content/detail/{key}", "contributor": "Reactome"}
+                     for key in ids[:25]],
+        "coverage": {"pathways_reported": len(ids), "pathways_returned": min(len(ids), 25)},
+    }
+
+
+async def public_tractability(http, identity, ensembl):
+    from opentargets_mcp.queries import ENDPOINT
+
+    if identity.get("species") != 9606:
+        raise ResearchError("unsupported_species", "Public tractability annotations require a human target.")
+    wire, _, _ = plan(PUBLIC_TRACTABILITY_QUERY)
+    variables = {"id": ensembl}
+    payload = await http.post(ENDPOINT, {"query": wire, "variables": variables})
+    target = response(payload, PUBLIC_TRACTABILITY_QUERY, variables)["target"]
+    if target["approvedSymbol"] != identity["symbol"]:
+        raise ResearchError("identity_mismatch", "Open Targets returned a different target symbol.")
+    annotations = target["tractability"]
+    if not isinstance(annotations, list):
+        raise ResearchError("source_unavailable", "Open Targets did not report a tractability collection.")
+    rows = []
+    seen = set()
+    for item in annotations:
+        if not isinstance(item, dict):
+            invalid_shape()
+        label, modality, value = item["label"], item["modality"], item["value"]
+        key = (modality, label)
+        if not isinstance(label, str) or not isinstance(modality, str) or key in seen:
+            invalid_shape()
+        seen.add(key)
+        contributor = PUBLIC_TRACTABILITY_SOURCES.get(key)
+        if modality in {"SM", "AB", "PR", "OC"} and label in CLINICAL_TRACTABILITY:
+            contributor = "ChEMBL"
+        if contributor:
+            rows.append({"label": label, "modality": modality, "value": value, "contributor": contributor})
+    result = {
+        "record_type": "opentargets_tractability_annotations",
+        "qualified_identity": identity,
+        "url": f"https://platform.opentargets.org/target/{ensembl}",
+        "tractability": rows,
+        "coverage": {"provider_rows": len(annotations), "returned_rows": len(rows)},
+        "warnings": [
+            "These are selected Open Targets tractability flags with contributor attribution.",
+            "A flag is a source assessment and does not establish binding, safety or clinical efficacy.",
+        ],
+    }
+    if not annotations:
+        result["resolution"] = "empty"
+    elif not rows:
+        result["section_outcomes"] = {"tractability": {"outcome": "partial"}}
+    return result
 
 
 def checked_profile(payload, ensembl, *, clinical=False):

@@ -3,6 +3,13 @@
 from contextlib import contextmanager
 from functools import cache, wraps
 
+SOURCE_ACCESS_ERRORS = frozenset({
+    "operation_not_enabled",
+    "source_license_unreleased",
+    "source_not_configured",
+    "source_permission_unverified",
+})
+
 
 def correction_for(code: str) -> str:
     if code == "idempotency_conflict":
@@ -35,8 +42,14 @@ def correction_for(code: str) -> str:
         return "Omit sources to use the requested sections' qualified providers. Section names are not source IDs: clinvar uses ncbi, population uses gnomad, and civic uses civic; explicit sources must include all identity dependencies."
     if code == "unsupported_filter":
         return "Use filters supported by the selected source. For literature, no_preprints and open_access require source=europepmc or source=all; omit them for PubMed. Inspect get_capabilities for other source-specific filters."
-    if code in {"source_license_unreleased", "source_license_unavailable"}:
-        return "This source is not available on this service and retrying will not change that. Use another section or source listed by get_capabilities; this is not evidence of absence."
+    if code == "source_license_unreleased":
+        return "Open the provider's terms or choose an available source or operation in get_capabilities."
+    if code == "source_permission_unverified":
+        return "Check the original provider's terms or use another source listed by get_capabilities."
+    if code == "source_license_unavailable":
+        return "Report the permission inventory error to the service operator."
+    if code in {"operation_not_enabled", "source_not_configured"}:
+        return "Use get_capabilities to find available operations and their providers."
     if code in {"invalid_cursor", "expired_cursor", "missing_page_state"}:
         return "Restart the same query without a cursor."
     if code.startswith(("invalid_", "unknown_", "unsupported_")):

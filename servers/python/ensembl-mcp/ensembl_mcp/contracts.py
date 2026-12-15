@@ -290,7 +290,8 @@ def overlap(value, requested_region, features):
             invalid_shape()
         left, right = _coordinates(row, insertion=feature == "variation")
         _text(row.get("id"))
-        _text(row.get("assembly_name"))
+        if row.get("assembly_name") is not None or feature != "regulatory" or row.get("source") != "Ensembl":
+            _text(row.get("assembly_name"))
         if left > end + int(feature == "variation") or right < start - int(feature == "variation"):
             invalid_shape()
     return rows

@@ -135,9 +135,9 @@ async def fetch(filename):
                 }
             )
     selected, columns = {
-        "products.txt": (products, ["Appl_No", "Product_No"]),
-        "patent.txt": (patents, ["Appl_No", "Product_No", "Patent_No"]),
-        "exclusivity.txt": (exclusivity, ["Appl_No", "Product_No", "Exclusivity_Code"]),
+        "products.txt": (products, ["Appl_Type", "Appl_No", "Product_No"]),
+        "patent.txt": (patents, ["Appl_Type", "Appl_No", "Product_No", "Patent_No"]),
+        "exclusivity.txt": (exclusivity, ["Appl_Type", "Appl_No", "Product_No", "Exclusivity_Code"]),
     }[filename]
     frame = pd.DataFrame(selected) if selected else pd.DataFrame(columns=columns)
     frame.attrs["source_release"] = {

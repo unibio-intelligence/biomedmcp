@@ -120,7 +120,25 @@ async def test_openfda_exceptions_never_reach_http(monkeypatch, endpoint):
 
     with pytest.raises(ResearchError) as error:
         await fda_api_request(endpoint)
-    assert error.value.code == "source_license_unreleased" and not calls
+    assert error.value.code == "operation_not_enabled" and not calls
+
+
+async def test_public_shortage_keeps_fda_facts_and_excludes_supplier_contact(monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    record = {"generic_name": "Sodium Chloride", "status": "Current", "availability": "Available",
+              "package_ndc": "12345-000-10", "contact_info": "fixture-contact", "related_info": "fixture-narrative"}
+    calls = mock_http(monkeypatch, lambda request: httpx.Response(
+        200, json={"meta": {"last_updated": "2026-12-09"}, "results": [record]}
+    ))
+    async with Client(create_server(service=ResearchService())) as client:
+        result = (await client.call_tool("get_record", {
+            "entity": "drug", "id": "Sodium Chloride", "sections": ["shortage"],
+        })).data
+    data = result["sections"]["shortage"]["data"]
+    assert data["records"][0]["package_ndc"] == "12345-000-10"
+    assert "contact_info" not in data["records"][0] and "related_info" not in data["records"][0]
+    assert result["provenance"][0]["source_version"] == "2026-12-09"
+    assert calls[0].url.path == "/drug/shortages.json"
 
 
 async def test_mygene_queries_request_only_selected_fields_and_drop_unrequested_data(monkeypatch):
@@ -145,7 +163,7 @@ async def test_mygene_arbitrary_fields_are_blocked_before_http(monkeypatch):
     calls = mock_http(monkeypatch, lambda r: pytest.fail("Unqualified fields reached provider"))
     with pytest.raises(ResearchError) as error:
         await SourceAdapters().call("mygene", "query_genes", {"query": "TP53", "fields": "umls,disease"})
-    assert error.value.code == "source_license_unreleased" and not calls
+    assert error.value.code == "operation_not_enabled" and not calls
 
 
 @pytest.mark.parametrize(

@@ -101,9 +101,230 @@ async def test_public_pubmed_metadata_and_unavailable_fulltext_are_distinct():
         response = (await client.call_tool("get_record", request)).data
     assert response["outcome"] == "partial"
     assert response["sections"]["record"]["data"]["url"].endswith("/123/")
-    assert response["sections"]["fulltext"]["error"]["code"] == "source_license_unreleased"
+    assert response["sections"]["fulltext"]["error"]["code"] == "operation_not_enabled"
     assert "FIXTURE-HELD-PUBLISHER-ABSTRACT" not in json.dumps(response) + repr(service.runtime.cache.values)
     assert len(http.calls) == 1 and "efetch.fcgi" in http.calls[0][1]
+
+
+async def test_public_opentargets_tractability_and_discovery(monkeypatch):
+    ensembl = "ENSG00000169174"
+    http = HTTP({"data": {"target": {
+        "id": ensembl,
+        "approvedSymbol": "PCSK9",
+        "tractability": [
+            {"label": "Approved Drug", "modality": "AB", "value": True},
+            {"label": "High-Quality Pocket", "modality": "SM", "value": True},
+        ],
+    }}})
+    service = ResearchService(http=http)
+
+    async def identity(source, operation, **params):
+        assert (source, operation) == ("mygene", "query_genes")
+        return {"hits": [{"_id": "255738", "symbol": "PCSK9", "taxid": 9606, "ensembl": {"gene": ensembl}}]}
+
+    monkeypatch.setattr(service.providers, "adapter", identity)
+    async with Client(create_server(service=service)) as client:
+        capabilities = (await client.call_tool("get_capabilities", {"entity": "gene"})).data
+        assert capabilities["sections"]["druggability"] == "opentargets"
+        assert capabilities["sections"]["target_evidence"] == "opentargets"
+        get_record = next(tool for tool in await client.list_tools() if tool.name == "get_record")
+        assert "get_capabilities(entity=...)" in get_record.description
+        from biomedmcp.public_catalog import connector_schema
+
+        sources = connector_schema("query_source")["properties"]["source"]["enum"]
+        assert {"opentargets", "orange-book", "gtex"} <= set(sources)
+        variant_sections = connector_schema("get_variant_evidence")["properties"]["sections"]["items"]["enum"]
+        assert "cbioportal" not in variant_sections and "clinvar" in variant_sections
+        response = (await client.call_tool("get_record", {
+            "entity": "gene", "id": "PCSK9", "sections": ["druggability"],
+        })).data
+        section = response["sections"]["druggability"]
+        action = section["recovery"]["action"]
+        retained = (await client.call_tool(action["tool"], action["arguments"])).data["value"]
+    assert response["outcome"] == "data"
+    assert section["data"]["tractability"] == retained["tractability"] == [
+        {"label": "Approved Drug", "modality": "AB", "value": True, "contributor": "ChEMBL"}
+    ]
+    wire = http.calls[0][2]["body"]["query"]
+    assert len(http.calls) == 1 and "tractability" in wire and "safetyLiabilities" not in wire
+    assert "High-Quality Pocket" not in repr(service.runtime.cache.values)
+
+
+async def test_public_target_evidence_is_bounded_and_attributed(monkeypatch):
+    ensembl = "ENSG00000169174"
+    http = HTTP({"data": {
+        "meta": {"dataVersion": {"year": "26", "month": "12", "iteration": "1"}},
+        "target": {"id": ensembl, "approvedSymbol": "PCSK9", "approvedName": "PCSK9",
+                   "biotype": "protein_coding", "pathways": [{"pathwayId": "R-HSA-8963898"}]},
+    }})
+    service = ResearchService(http=http)
+
+    async def identity(source, operation, **params):
+        assert (source, operation) == ("mygene", "query_genes")
+        return {"hits": [{"_id": "255738", "symbol": "PCSK9", "taxid": 9606, "ensembl": {"gene": ensembl}}]}
+
+    monkeypatch.setattr(service.providers, "adapter", identity)
+    result = await execute(service, "get_record", {
+        "entity": "gene", "id": "PCSK9", "sections": ["target_evidence"],
+    }, scope="audit")
+    assert result.outcome == "data"
+    assert result.sections["target_evidence"].data["pathways"][0]["contributor"] == "Reactome"
+    assert result.provenance[0].source_version == "26.12.1"
+    assert "safetyLiabilities" not in http.calls[0][2]["body"]["query"]
+
+
+@pytest.mark.parametrize("source", ["chembl", "reactome"])
+async def test_unknown_operations_fail_without_provider_io(source):
+    http = HTTP()
+    with pytest.raises(ResearchError) as denied:
+        await execute(ResearchService(http=http), "query_source", {
+            "source": source, "operation": "unregistered_fixture_operation", "params": {},
+        }, scope="audit")
+    assert denied.value.code == "unknown_operation" and not http.calls
+
+
+async def test_default_variant_sections_skip_held_dependencies(monkeypatch):
+    service = ResearchService(http=HTTP())
+
+    async def section(_entity, _id, section, _request, _context, *, source):
+        assert (section, source) == ("clinvar", "ncbi")
+        return {"records": [{"id": "rs7412"}]}
+
+    monkeypatch.setattr(service.providers, "section", section)
+    response = await execute(service, "get_variant_evidence", {"id": "rs7412"}, scope="audit")
+    assert response.outcome == "data"
+    assert response.query["coverage_limits"] == ["population", "civic"]
+    assert set(response.sections) == {"clinvar"}
+    explicit = await execute(service, "get_variant_evidence", {
+        "id": "rs7412", "sections": ["population"],
+    }, scope="audit")
+    assert explicit.sections["population"].outcome == "unavailable"
+
+
+async def test_public_default_drug_search_and_record_use_reviewed_chembl_rows(monkeypatch):
+    client = httpx.AsyncClient
+    rows = [{"molecule_chembl_id": key, "pref_name": key, "molecule_structures": {"text": "fixture-unreleased"}}
+            for key in ("CHEMBL25", "CHEMBL521")]
+
+    def respond(request):
+        path = request.url.path
+        if path.endswith("/status.json"):
+            return httpx.Response(200, json={"chembl_db_version": "ChEMBL_42"})
+        if path.endswith("/molecule/search.json"):
+            start = int(request.url.params["offset"])
+            limit = int(request.url.params["limit"])
+            assert request.url.params["q"] == "aspirin"
+            return httpx.Response(200, json={"page_meta": {"offset": start, "total_count": 2},
+                                            "molecules": rows[start:start + limit]})
+        assert path.endswith("/molecule/CHEMBL25.json")
+        return httpx.Response(200, json=rows[0])
+
+    monkeypatch.setattr(transport, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(respond)))
+    service = ResearchService()
+    args = {"entity": "drug", "query": "aspirin", "limit": 1}
+    first = await execute(service, "search_records", args, scope="audit")
+    next_page = await execute(service, "search_records", {**args, "cursor": first.next_cursor}, scope="audit")
+    detail = await execute(service, "get_record", {"entity": "drug", "id": "CHEMBL25"}, scope="audit")
+    assert [first.records[0]["id"], next_page.records[0]["id"]] == ["CHEMBL25", "CHEMBL521"]
+    assert detail.sections["record"].data["id"] == "CHEMBL25"
+    for response in (first, next_page, detail):
+        assert response.outcome == "data" and response.provenance[0].source_version == "ChEMBL_42"
+        assert "fixture-unreleased" not in response.model_dump_json()
+
+
+async def test_public_default_disease_search_uses_the_mondo_ontology():
+    identity = "MONDO:0005439"
+    short_form = identity.replace(":", "_")
+    row = {"obo_id": identity, "short_form": short_form, "iri": "http://purl.obolibrary.org/obo/" + short_form,
+           "label": "familial hypercholesterolemia", "ontology_name": "mondo",
+           "ontology_prefix": "MONDO", "type": "class", "description": ["fixture-unselected"]}
+    release = {"ontologyId": "mondo", "config": {"version": "2026-12-01"}}
+    http = HTTP(
+        release, {"responseHeader": {"status": 0}, "response": {"numFound": 1, "start": 0, "docs": [row]}}, release,
+        release, {"page": {"totalElements": 1}, "_embedded": {"terms": [row]}}, release,
+    )
+    service = ResearchService(http=http)
+    first = await execute(service, "search_records", {
+        "entity": "disease", "query": "familial hypercholesterolemia",
+    }, scope="audit")
+    detail = await execute(service, "get_record", {"entity": "disease", "id": identity}, scope="audit")
+    assert first.records[0]["id"] == detail.sections["record"].data["id"] == identity
+    assert http.calls[1][2]["params"]["ontology"] == "mondo"
+    for response in (first, detail):
+        assert response.outcome == "data" and response.provenance[0].source_version == "2026-12-01"
+        assert "fixture-unselected" not in response.model_dump_json()
+
+
+async def test_filtered_europe_pmc_outage_is_explicit_and_never_widens_query(monkeypatch):
+    client = httpx.AsyncClient
+    calls = []
+
+    def outage(request):
+        calls.append(request)
+        assert request.url.host == "www.ebi.ac.uk"
+        assert "OPEN_ACCESS:Y" in request.url.params["query"] and "NOT SRC:PPR" in request.url.params["query"]
+        return httpx.Response(503)
+
+    monkeypatch.setattr(transport, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(outage)))
+    result = await execute(ResearchService(), "search_literature", {
+        "query": "PCSK9", "limit": 2, "filters": {"source": "all", "open_access": True, "no_preprints": True},
+    }, scope="audit")
+    error = result.sections["europepmc"].error
+    assert calls and result.outcome == "error" and result.records == []
+    assert error["code"] == "source_unavailable" and error["retryable"]
+    assert "HTTP 503" in error["message"]
+
+
+async def test_trial_arms_are_exact_registry_types_and_exclude_text():
+    nct_id = "NCT01764633"
+    release = {"dataTimestamp": "2026-12-11T00:00:00Z"}
+    http = HTTP(release, {"protocolSection": {
+        "identificationModule": {"nctId": nct_id},
+        "armsInterventionsModule": {
+            "armGroups": [{"type": "EXPERIMENTAL", "description": "fixture-narrative"}],
+            "interventions": [{"type": "DRUG", "name": "fixture-sponsor-text"}],
+        },
+    }}, release)
+    result = await execute(ResearchService(http=http), "get_record", {
+        "entity": "trial", "id": nct_id, "sections": ["arms"],
+    }, scope="audit")
+    section = result.sections["arms"]
+    assert result.outcome == "data"
+    assert section.data["arm_types"] == ["EXPERIMENTAL"]
+    assert section.data["intervention_types"] == ["DRUG"]
+    assert "fixture-" not in result.model_dump_json()
+    assert result.provenance[0].source_version == release["dataTimestamp"]
+
+
+def test_atlas_localization_applies_both_selectors(monkeypatch):
+    from biomedmcp.native import hpa_public
+
+    gene = "ENSG00000141510"
+    raw = BytesIO()
+    values = [gene, "TP53", "Enhanced", "Nucleoplasm", "Cytosol", "", "Nucleoplasm",
+              "Cytosol", "", "", "other annotation", "", "", ""]
+    with ZipFile(raw, "w") as archive:
+        archive.writestr(hpa_public.LOCALIZATION_MEMBER,
+                         hpa_public.LOCALIZATION_HEADER + "\n" + "\t".join(values) + "\n")
+    monkeypatch.setattr(hpa_public, "LOCALIZATION_SHA256", hashlib.sha256(raw.getvalue()).hexdigest())
+    result = hpa_public.localization_records(raw.getvalue(), gene, False, "nucleoplasm")
+    assert result["records"] == [{"location": "Nucleoplasm", "source_category": "Main location"}]
+    assert "gene_reliability" not in result and "other annotation" not in str(result)
+    result = hpa_public.localization_records(raw.getvalue(), gene, True, "Nucleoplasm")
+    assert result["gene_reliability"] == "Enhanced" and result["records"][0]["reliability"] == ["Enhanced"]
+
+
+def test_public_assembly_projection_keeps_only_qualified_facts_and_terminates():
+    from biomedmcp.native.ncbi_public import project_assembly_reports
+    from biomedmcp.pagination import page_payload
+
+    raw = page_payload([{
+        "accession": "GCF_000001405.40", "organism": {"tax_id": 9606},
+        "assembly_info": {"assembly_name": "GRCh38.p14", "biosample": {"title": "fixture-specimen"}},
+    }], raw_count=1, total=1, exhausted=False, continuation="terminal-provider-token")
+    result = project_assembly_reports(raw, "search_ncbi_data", {"query": "Homo sapiens"})
+    assert result["pagination"]["accessible_window_exhausted"] and result["_provider_page"]["continuation"] is None
+    assert result["records"][0]["assembly_info"] == {"assembly_name": "GRCh38.p14"}
 
 
 async def test_europepmc_citations_and_original_article_link_survive_recovery():
@@ -167,13 +388,13 @@ async def test_ema_projects_human_registry_fields_before_search_and_recovery():
 async def test_batch_rejects_held_source_operation_and_keeps_approved_results():
     http = HTTP(PUBMED)
     args = {"calls": [
-        {"operation": "query_source", "arguments": {"source": "europepmc", "operation": "get_full_text", "params": {"id": "PMC123"}}},
+        {"operation": "query_source", "arguments": {"source": "reactome", "operation": "get_pathway_diagram", "params": {"pathway_id": "R-MMU-109582"}}},
         {"operation": "get_record", "arguments": {"entity": "article", "id": "PMID:123"}},
     ]}
     result = await execute(ResearchService(http=http), "run_batch", args, scope="audit")
     assert result["outcome"] == "partial"
-    assert result["results"][0]["error"]["code"] == "source_license_unreleased"
-    assert SOURCE_PORTALS["europepmc"] in result["results"][0]["error"]["correction"]
+    assert result["results"][0]["error"]["code"] == "operation_not_enabled"
+    assert SOURCE_PORTALS["reactome"] in result["results"][0]["error"]["correction"]
     assert result["results"][1]["outcome"] == "data" and len(http.calls) == 1
 
 
@@ -191,7 +412,7 @@ async def test_cpic_exposes_guideline_references_with_original_links():
     assert result.sections["guidelines"].data["records"] == [{
         "name": row["guideline_name"], "url": row["guideline_url"], "genes": ["CYP2C19"],
     }]
-    assert result.sections["recommendations"].error["code"] == "source_license_unreleased"
+    assert result.sections["recommendations"].error["code"] == "operation_not_enabled"
     assert len(http.calls) == 1 and http.calls[0][2]["params"]["select"] == "guideline_name,guideline_url,genes"
     assert "FIXTURE-UNREVIEWED" not in repr(service.runtime.cache.values)
 
@@ -265,7 +486,7 @@ async def test_pmc_exact_citation_metadata_leaves_body_at_original_source():
     }, scope="audit")
     assert result.outcome == "partial" and result.sections["record"].data["pmcid"] == accession
     assert result.sections["record"].data["url"] == f"https://pmc.ncbi.nlm.nih.gov/articles/{accession}/"
-    assert result.sections["fulltext"].error["code"] == "source_license_unreleased"
+    assert result.sections["fulltext"].error["code"] == "operation_not_enabled"
     assert len(mock.calls) == 1 and "esummary.fcgi" in mock.calls[0][1]
     assert "FIXTURE-PMC-ABSTRACT" not in result.model_dump_json() + repr(service.runtime.cache.values)
 
@@ -289,7 +510,7 @@ async def test_geo_exact_human_series_projects_only_registry_metadata():
     args["params"]["accession"] = "GSM1000"
     with pytest.raises(ResearchError) as denied:
         await execute(service, "query_source", args, scope="audit")
-    assert denied.value.code == "source_license_unreleased" and len(http.calls) == 2
+    assert denied.value.code == "operation_not_enabled" and len(http.calls) == 2
 
 
 async def test_geo_nonhuman_series_is_outside_scope():
@@ -302,7 +523,7 @@ async def test_geo_nonhuman_series_is_outside_scope():
         "source": "ncbi-records", "operation": "get", "params": {"database": "geo", "accession": "GSE1000"},
     }, scope="audit")
     assert result.outcome == "unavailable"
-    assert result.sections["ncbi-records"].error["code"] == "source_license_unreleased"
+    assert result.sections["ncbi-records"].error["code"] == "operation_not_enabled"
     assert "FIXTURE-HELD-NONHUMAN" not in result.model_dump_json()
 
 
@@ -322,7 +543,7 @@ async def test_cbioportal_study_requires_explicit_public_read_permission(public)
                                 "cancer_type_id": "brca", "pmids": ["123", "456"],
                                 "url": "https://www.cbioportal.org/study/summary?id=fixture_study"}
     else:
-        assert section.error["code"] == "source_license_unreleased"
+        assert section.error["code"] == "operation_not_enabled"
     assert "FIXTURE-UNREVIEWED" not in result.model_dump_json() + repr(service.runtime.cache.values)
 
 
@@ -466,6 +687,7 @@ async def test_orcid_public_profile_uses_only_the_attested_cc0_snapshot(monkeypa
     service = ResearchService(http=wire)
     held = await execute(service, "get_capabilities", {"source": "orcid"}, scope="audit")
     assert held["connector_access"] == "provider_link"
+    assert held["access_error"]["code"] == "source_not_configured"
     monkeypatch.setenv("UBI_ORCID_PUBLIC_INDEX", str(path))
     monkeypatch.setenv("UBI_ORCID_PUBLIC_INDEX_SHA256", hashlib.sha256(path.read_bytes()).hexdigest())
     current = await execute(service, "get_capabilities", {"source": "orcid"}, scope="audit")
@@ -580,7 +802,7 @@ def test_public_profile_licenses_and_source_releases(monkeypatch):
     assert review("orcid")["license"] != "CC0-1.0"
     monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     assert review("reactome")["license"] == review("orcid")["license"] == "CC0-1.0"
-    assert "CC0 pathway database records" in notice("reactome", version="95")
+    assert "Pathway database records are CC0" in notice("reactome", version="95")
     for source, license_name in [("cbioportal", "ODbL-1.0"), ("alphamissense", "CC-BY-4.0"),
                                  ("protein-atlas", "CC-BY-4.0"), ("surechembl", "CC-BY-4.0")]:
         text = notice(source, version="fixture-release")
@@ -608,7 +830,7 @@ async def test_trial_registry_shows_approved_criteria_and_provider_processing_da
     assert result.outcome == "partial"
     assert result.sections["eligibility"].data["minimumAge"] == "18 Years"
     assert result.provenance[0].source_version == service_time
-    assert result.sections["contacts"].error["code"] == "source_license_unreleased"
+    assert result.sections["contacts"].error["code"] == "operation_not_enabled"
     assert "FIXTURE-HELD" not in result.model_dump_json() + repr(service.runtime.cache.values)
 
 
@@ -661,13 +883,13 @@ async def test_retained_evidence_is_bound_to_profile_caller_and_permissions(monk
     ("chembl", "get_compound_details", {"chembl_id": "CHEMBL25", "include_structure": True}),
     ("gtex", "get_sample", {"sample_id": "public-fixture"}),
     ("openfda", "search_recalls", {"query": "fixture", "recall_type": "device"}),
-    ("reactome", "get_pathway_diagram", {"pathway_id": "R-HSA-191273"}),
+    ("reactome", "get_pathway_diagram", {"pathway_id": "R-MMU-191273"}),
 ])
 async def test_new_provider_grants_reject_other_content_before_acquisition(source, operation, params):
     service = ResearchService(http=HTTP())
     with pytest.raises(ResearchError) as caught:
         await execute(service, "query_source", {"source": source, "operation": operation, "params": params}, scope="audit")
-    assert caught.value.code == "source_license_unreleased"
+    assert caught.value.code == "operation_not_enabled"
     assert not service.runtime.cache.values
 
 

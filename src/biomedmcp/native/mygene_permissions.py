@@ -9,7 +9,7 @@ FIELDS = frozenset({"symbol", "name", "taxid", "entrezgene", "ensembl", "HGNC", 
 def check_fields(value):
     if not isinstance(value, str) or not value or not set(value.split(",")) <= FIELDS:
         raise ResearchError(
-            "source_license_unreleased", "Only reviewed gene identity and GO fields are enabled."
+            "operation_not_enabled", "Only gene identity and GO fields are enabled."
         )
 
 

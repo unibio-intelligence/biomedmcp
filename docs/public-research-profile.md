@@ -25,12 +25,118 @@ Source limits and acquisition failures appear in the returned coverage. Public
 content limits apply to searches, batch and dossier parts, fallback acquisition,
 and retained evidence.
 
-Drug and variant dossiers list out-of-scope default sections and related studies
-or articles in `query.coverage_limits`. Use the corresponding search tool for
-related study or article discovery.
+Default variant lookups and dossiers list any omitted default sections in
+`query.coverage_limits`. ClinVar is available by default. Direct GRCh38 SNVs
+can include gnomAD without a separate identity mapping. Explicitly requested
+sections report their own outcomes.
+
+Drug search defaults to ChEMBL compound names. Disease search returns MONDO
+identifiers and preferred labels from OLS. Use a returned ChEMBL or MONDO
+accession in `get_record` for the corresponding identity record.
+
+Europe PMC supplies `open_access` and `no_preprints`. A Europe PMC search
+outage leaves matching coverage unavailable. An unfiltered PubMed search is
+available for a separate query with different coverage.
 For GWAS Catalog associations, use `filters.gene` for gene symbols and
 `filters.trait` for exact Catalog trait names. You can also enter a trait
 ontology ID or dbSNP rsID directly as the query.
+
+### Look up target, pathway and regulatory evidence
+
+- For a human gene, request `get_record` section `druggability` for selected
+  Open Targets tractability flags. The flags report clinical precedence,
+  a deposited structure with a ligand or cellular location evidence. The
+  result names the contributor for each flag. Open the original target page
+  for the complete assessment and safety information.
+- Request `target_evidence` for the verified gene name, biotype and linked
+  Reactome pathway identifiers reported by Open Targets.
+- For a human Reactome pathway, request `events` or `genes`. The latter
+  contains physical participants and their reference identifiers, which can
+  include entities other than genes.
+- Use `query_source` with Orange Book operations
+  `get_therapeutic_equivalence`, `get_patent_info` or `get_exclusivity_info`
+  and a typed FDA application number such as `NDA021462`. Patent and
+  exclusivity rows are FDA listings. Open the FDA record for current status.
+- Use Ensembl `get_genome_info` for human assembly and karyotype metadata,
+  and GTEx `get_metadata` for v8 or v10 dataset and tissue identifiers.
+
+`get_capabilities(source=...)` lists the connector's available operations,
+their field limits, and the original provider. The public profile controls
+which operations and output fields this hosted deployment serves.
+
+| Error | Meaning |
+| --- | --- |
+| `source_license_unreleased` | Documented provider terms restrict this data or use. The message identifies the restriction. |
+| `source_permission_unverified` | Permission could not be established for the requested data. |
+| `source_not_configured` | The deployment needs a source dependency such as the public ORCID index. |
+| `operation_not_enabled` | This deployment does not support the requested operation, parameter combination, or output. |
+| `unknown_operation` | The supplied operation name is unregistered for the selected source. |
+
+`run_batch` validates the full request before any provider reads. A call with
+invalid arguments rejects the batch. Source access restrictions, identifiers
+checked at read time such as trial registry IDs, and acquisition failures are
+returned as per-call outcomes, so valid calls in the same batch still run.
+
+Use `query_source` for experimental PDB entry search and structure quality
+metadata. ClinicalTrials.gov statistics count records by phase, recruitment
+status, or study type within the returned provider window.
+
+Use `query_source(source="pdb", operation="download_structure")` with an exact
+archive identifier and a format such as `mmcif`. The response includes the
+official RCSB download link and identifies the CC0 archive data. For a file
+the connector acquired and validated, it also reports the content hash
+and byte count. When the file exceeds the connector's acquisition budget,
+use the official link to retrieve it.
+
+Reactome pathway diagrams carry CC BY 4.0 attribution. ClinicalTrials.gov
+comparisons cover phase, status, enrollment, and study dates. The trial `arms`
+section reports registry arm and intervention types with the study link. FDA shortage
+records report product and availability facts with the source update date.
+
+GTEx transcript and exon coordinates and published single-tissue QTL
+associations use the requested v8 or v10 release. Open Targets genetics
+covers study and credible-set records. ClinGen provides allele identifiers,
+expert assertion summaries, and reference links. The connector also offers
+ChEMBL human target and assay identities, selected compound descriptors,
+NCBI taxonomy and human assembly reports, and human Ensembl regulatory build
+annotations. Human Protein Atlas tissue comparisons use nTPM from one pinned
+release. Its localization read reports the source's location categories and
+reliability labels for an exact gene. UniProt human protein structure and comparison routes use PDB
+identifiers. Its evolution route returns external database identifiers.
+
+Use `query_source` for the following scoped reads.
+
+| Source operation | Public inputs and results |
+| --- | --- |
+| ChEMBL `advanced_property_search` | Apply at least one molecular-weight, ALogP, hydrogen-bond count, or Rule of Five filter. Results include compound identifiers, descriptors, release, and paging. |
+| ChEMBL `search_bioactivities` | Select an exact human target and a standardized activity type. Numeric bounds require units and apply to exact measurements. Results carry assay and source-document identifiers. |
+| ChEMBL `compare_compound_activities` | Select two to five compounds, one exact human target and a standardized activity type. The first 25 exact measurements per compound are eligible for side-by-side display when assay and units match. Unmatched measurements and failed lookups are reported separately. |
+| NCBI `find_orthologs` | Select an exact human GeneID and one or more of mouse, rat, zebrafish, and rhesus macaque. Results include relationships supported by a shared NCBI Ortholog group and references to both original records. |
+| NCBI `search_project_sample` | Select an exact BioProject accession. Results contain project and assembly identifiers with verified links to human assemblies. |
+
+Gene-to-protein results use MyGene's resolved gene and taxon with stable UniProt
+cross-references. The verified rows retain the accession, gene identity, and
+supporting cross-references. Same-taxon search hits that lack this evidence
+appear as unverified candidates. Matching UniProt isoform accessions remain
+associated with their verified entries.
+
+Use a trial search result's `lookup_action` or its canonical
+ClinicalTrials.gov study URL to reopen the record. The public profile also
+offers eligibility, locations, and arms. `has_results` reports whether the
+registry has posted results. Follow the study URL in `results_availability`
+to view outcome tables.
+
+Orange Book approval lookups accept an exact trade name, an ingredient set or
+a typed application accession such as `NDA021540`. A value that exactly matches
+an ingredient set resolves to that set, with reference products first, even when
+generic products list the ingredient as their trade name. Generic search separates
+reference products and counts generic FDA product rows. Follow the returned
+page action to carry the source release with the next window.
+
+GTEx expression and QTL sections accept canonical tissue identifiers and GTEx
+portal display names such as `Whole Blood` or `Brain - Cortex`. List tissue identifiers with `query_source` using
+`gtex`, `get_metadata` and `info_type="tissues"`. PubMed citation records
+include `RetractionIn` and `RetractionOf` links when NLM supplies related PMIDs.
 
 The installable CLI and server can run outside this profile. See the
 [adapter catalog](adapter-catalog.json), [source access](source-access.md) and

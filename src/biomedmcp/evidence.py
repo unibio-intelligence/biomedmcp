@@ -189,7 +189,7 @@ def deduplicate_articles(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if identities:
                 identities = list({digest(identity): identity for identity in identities}.values())
             date_fields = {}
-            for key in ("publication_dates", "publication_date_matches", "publication_date_orders"):
+            for key in ("publication_dates", "publication_date_matches", "publication_date_orders", "retraction_links"):
                 dates = [*merged.get(key, []), *old.get(key, [])]
                 if dates:
                     date_fields[key] = list({digest(item): item for item in dates}.values())
@@ -361,7 +361,13 @@ def section_from(
         # Recovery checks registry source IDs, so keep the canonical owner.
         actual_sources.discard("ClinVar")
         version = payload.get("source_release")
-    if source in {"clinical-trials", "dailymed", "ema", "enrichment", "protein-atlas"} and isinstance(payload, dict) and isinstance(payload.get("source_release"), str):
+    if source == "orange-book" and isinstance(payload, dict) and isinstance(payload.get("source_release"), dict):
+        version = payload["source_release"].get("sha256") or payload["source_release"].get("last_updated") or version
+    if (
+        source in {"chembl", "clinical-trials", "dailymed", "ema", "enrichment",
+                   "ols", "openfda", "opentargets", "protein-atlas"}
+        and isinstance(payload, dict) and isinstance(payload.get("source_release"), str)
+    ):
         version = payload["source_release"]
     provenance = Provenance(
         evidence_id=evidence_id,

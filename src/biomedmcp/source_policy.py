@@ -67,10 +67,12 @@ def policy(source):
 
 
 def recovery(source, *, configured, importable):
-    from .source_licensing import availability
+    from .source_licensing import access_error
 
-    if not availability(source)[0]:
-        return "This source integration is unreleased. Inspect docs/source-licenses.md and choose an eligible source; credentials and access attestations cannot override the hold."
+    if error := access_error(source):
+        if error.code == "source_license_unreleased":
+            return "The source integration is unreleased under provider terms. Inspect docs/source-licenses.md; credentials cannot override those terms."
+        return f"{error} {error.correction}"
     if not importable:
         return "Install the locked public distribution and restart the process; report adapter_import_failed without exception text."
     if source == "study":

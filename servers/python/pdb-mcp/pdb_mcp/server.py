@@ -329,7 +329,24 @@ async def download_structure(
     else:
         url = f"{RCSB_FILES}/{pdb_id}.{extension}"
 
-    content = await download_file(url)
+    try:
+        content = await download_file(url)
+    except ResearchError as exc:
+        from biomedmcp.public_release import active
+
+        if not active() or exc.code != "source_response_budget":
+            raise
+        return {
+            "pdb_id": pdb_id,
+            "format": format,
+            "assembly_id": assembly_id,
+            "download_url": url,
+            "url": url,
+            "content_location": "external_provider",
+            "identity_checked": False,
+            "warnings": ["The archive accepted the request. Use the official download link for this large file."],
+            "section_outcomes": {"file_content": {"outcome": "partial"}},
+        }
     checked = await contracts.workers.run(
         contracts.coordinates, content, requested=pdb_id, format=format, assembly_id=assembly_id
     )

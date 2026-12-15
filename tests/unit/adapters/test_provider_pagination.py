@@ -10,6 +10,7 @@ from native_helpers import HTTP as NativeHTTP
 from biomedmcp.contracts import SearchRequest
 from biomedmcp.domain import ResearchService
 from biomedmcp.errors import ResearchError
+from biomedmcp.pagination import page_payload
 from biomedmcp.runtime import ProviderRuntime, digest
 
 
@@ -483,13 +484,46 @@ async def test_bounded_source_limit_is_not_reported_as_exhaustive_absence():
     assert any("coverage is incomplete" in warning.lower() for warning in result.warnings)
 
 
-async def test_provider_route_limit_is_disclosed_when_total_is_larger():
-    result = await ResearchService(http=HTTP({"data": [paper(0)], "total": 10000})).search(
-        request(), scope="test"
-    )
+@pytest.mark.parametrize("records", [[], [paper(0)]], ids=["zero", "nonzero"])
+async def test_inaccessible_provider_total_is_partial(records):
+    service = ResearchService(http=HTTP({"data": records, "total": 10000}))
+    result = await service.search(request(), scope="test")
+    assert len(result.records) == len(records)
     assert result.next_cursor is None
+    assert result.outcome == result.sections["europepmc"].outcome == "partial"
+    assert result.truncated and result.sections["europepmc"].truncated
     assert any("Coverage is incomplete" in warning for warning in result.warnings)
     assert result.query["execution"]["source_pagination"]["europepmc"]["total"] == 10000
+
+
+@pytest.mark.parametrize(("records", "outcome"), [([], "empty"), ([paper(0)], "data")])
+async def test_provider_matching_total_is_complete(records, outcome):
+    service = ResearchService(http=HTTP({"data": records, "total": len(records)}))
+    result = await service.search(request(), scope="test")
+    assert result.outcome == result.sections["europepmc"].outcome == outcome
+    assert len(result.records) == len(records)
+    assert not result.next_cursor and not result.sections["europepmc"].truncated
+    assert not any("Coverage is incomplete" in warning for warning in result.warnings)
+    if not records:
+        assert not result.truncated
+
+
+async def test_federated_search_preserves_complete_source_alongside_coverage_gap():
+    service = ResearchService()
+
+    async def search(_entity, source, *_args, **_kwargs):
+        records = [{"pmid": "123", "title": "BRAF"}] if source == "pubmed" else []
+        total = 10000 if source == "europepmc" else len(records)
+        return page_payload(records, raw_count=len(records), total=total, exhausted=True)
+
+    service.providers.search = search
+    result = await service.search(
+        SearchRequest(entity="article", query="BRAF", limit=2), scope="test"
+    )
+    assert result.outcome == "partial" and result.truncated
+    assert result.sections["europepmc"].outcome == "partial"
+    assert result.sections["pubmed"].outcome == "data"
+    assert [row["pmid"] for row in result.records] == ["123"]
 
 
 async def test_retained_source_statuses_have_provenance_on_overflow_pages():
@@ -503,3 +537,88 @@ async def test_retained_source_statuses_have_provenance_on_overflow_pages():
     ids = {p.evidence_id for p in second.provenance}
     assert all(set(section.evidence_ids) <= ids for section in second.sections.values())
     assert all(set(row["evidence_ids"]) <= ids for row in second.records)
+
+
+async def test_long_search_keeps_page_citations_bounded_and_every_record_visible():
+    total = 680
+    service = ResearchService()
+    service.evidence.publish = AsyncMock(return_value={})
+
+    async def search(_entity, _source, _query, _filters, limit, offset, **_kwargs):
+        stop = min(total, offset + limit)
+        rows = [{"pmid": str(10000 + i), "title": "Synthetic search fixture"}
+                for i in range(offset, stop)]
+        return page_payload(
+            rows, raw_count=len(rows), total=total,
+            next_offset=stop if stop < total else None, exhausted=stop == total,
+        )
+
+    service.providers.search = search
+    req = SearchRequest(entity="article", query="Synthetic search fixture", limit=2,
+                        output="full", filters={"source": "europepmc"})
+    cursor = None
+    widths = []
+    for offset in range(0, total, 2):
+        result = await service.search(req.model_copy(update={"cursor": cursor}), scope="long-pagination-fixture")
+        assert [row["pmid"] for row in result.records] == [str(10000 + offset), str(10001 + offset)]
+        ids = {proof.evidence_id for proof in result.provenance}
+        assert len(ids) == 1
+        assert all(set(row["evidence_ids"]) == ids for row in result.records)
+        assert set(result.sections["europepmc"].evidence_ids) == ids
+        cursor = result.next_cursor
+        assert bool(cursor) == (offset + 2 < total)
+        widths.append(len(result.model_dump_json().encode()))
+    assert max(widths) < 10_000 and max(widths) - min(widths) < 1024
+
+
+async def test_search_retains_only_reachable_recovery_in_the_request_scope(monkeypatch):
+    from biomedmcp import recovery
+    from biomedmcp.dispatch import execute
+    from biomedmcp.runtime import ResultCache
+
+    cache = ResultCache()
+    service = ResearchService(evidence_cache=cache)
+    account = "account:search-fixture"
+    cache.put_evidence = AsyncMock(wraps=cache.put_evidence)
+    original = "Synthetic evidence " + "a" * 6000
+    service.providers.search = AsyncMock(return_value=page_payload(
+        [{"pmid": "12345", "title": "Synthetic evidence", "abstract": original}],
+        raw_count=1, total=1, exhausted=True,
+    ))
+    arguments = {"query": "Synthetic evidence", "limit": 2, "filters": {"source": "europepmc"}}
+
+    full = await execute(service, "search_literature", {**arguments, "output": "full"}, scope=account)
+    assert full.records[0]["abstract"] == original
+    assert not any(action["tool"] == "read_evidence" for action in full.next_actions)
+    assert cache.put_evidence.await_count == 0
+
+    result = await execute(service, "search_literature", {**arguments, "output": "summary"}, scope=account)
+    assert result.records[0].get("abstract") != original
+    pending = result.query["output_omissions"]["composed_recovery"]
+    actions = [action for action in result.next_actions if action["tool"] == "read_evidence"]
+    assert [action["arguments"]["uri"] for action in actions] == [pending["uri"]]
+    assert cache.put_evidence.await_count == 1
+
+    snapshot = await execute(service, "read_evidence", actions[0]["arguments"], scope=account)
+    records_uri = next(child["uri"] for child in snapshot["children"] if child["field"] == "records")
+    records = await execute(service, "read_evidence", {"uri": records_uri}, scope=account)
+    row = await execute(service, "read_evidence", {"uri": records["children"][0]["uri"]}, scope=account)
+    pointer = next(child["uri"] for child in row["children"] if child["field"] == "abstract")
+    chunks = []
+    for _ in range(10):
+        part = await execute(service, "read_evidence", {"uri": pointer}, scope=account)
+        chunks.append(part["value"])
+        pointer = part.get("next_uri")
+        if pointer is None:
+            break
+    assert pointer is None and "".join(chunks) == original
+    assert snapshot["snapshot_sha256"] == pending["snapshot_sha256"]
+    with pytest.raises(ResearchError) as wrong_account:
+        await execute(service, "read_evidence", actions[0]["arguments"], scope="account:different-fixture")
+    assert wrong_account.value.code == "evidence_unavailable"
+
+    now = recovery.time.time()
+    monkeypatch.setattr(recovery.time, "time", lambda: now + recovery.TTL + 1)
+    with pytest.raises(ResearchError) as expired:
+        await execute(service, "read_evidence", actions[0]["arguments"], scope=account)
+    assert expired.value.code == "evidence_expired"

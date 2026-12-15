@@ -136,11 +136,11 @@ def article_id(value):
                 match = re.fullmatch(r"/(?:pmc/)?articles/(PMC[1-9]\d*)/?", path, re.IGNORECASE)
                 if match:
                     value = match.group(1)
-    qualified_pmid = re.fullmatch(r"PMID:\s*([1-9][0-9]*)", value, re.IGNORECASE)
+    qualified_pmid = re.fullmatch(r"PMID(?:\s*[:=#,-]\s*|\s+)([1-9][0-9]*)[.,;]?", value, re.IGNORECASE)
     if qualified_pmid:
         return "pmid", qualified_pmid.group(1)
-    if re.fullmatch(r"[1-9][0-9]*", value):
-        return "pmid", value
+    if bare_pmid := re.fullmatch(r"([1-9][0-9]*)[.,;]?", value):
+        return "pmid", bare_pmid.group(1)
     pmcid = re.fullmatch(r"(?:PMCID:\s*)?(PMC[1-9]\d*)", value, re.IGNORECASE)
     if pmcid:
         return "pmcid", pmcid.group(1).upper()
@@ -684,12 +684,23 @@ class Literature:
             pmid = citation.findtext("PMID")
             if not pmid or not re.fullmatch(r"[1-9][0-9]*", pmid):
                 invalid_shape()
+            corrections = citation.findall("./CommentsCorrectionsList/CommentsCorrections")
+            retraction_links = []
+            seen_retractions = set()
+            for node in corrections:
+                relation = node.get("RefType")
+                target = node.findtext("PMID")
+                if (relation in {"RetractionIn", "RetractionOf"} and target and re.fullmatch(r"[1-9][0-9]*", target)
+                        and (relation, target) not in seen_retractions):
+                    seen_retractions.add((relation, target))
+                    retraction_links.append({"relationship": relation, "pmid": target,
+                                             "url": f"https://pubmed.ncbi.nlm.nih.gov/{target}/"})
             retracted = (
                 True
                 if "Retracted Publication" in types
                 or any(
                     n.attrib.get("RefType") == "RetractionIn"
-                    for n in citation.findall("./CommentsCorrectionsList/CommentsCorrections")
+                    for n in corrections
                 )
                 else False
                 if not book and article.find("./PublicationTypeList") is not None
@@ -730,6 +741,7 @@ class Literature:
                         else "source_limited",
                         "publication_types": types,
                         "is_retracted": retracted,
+                        **({"retraction_links": retraction_links} if retraction_links else {}),
                         "mesh": [flatten(n) for n in citation.findall("./MeshHeadingList/MeshHeading")],
                         "sources": ["pubmed"],
                         "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",

@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "implementation": "biomedmcp/0.3.0",
-  "qualified_at": "2026-12-10T19:39:54.946349+00:00",
-  "junit_sha256": "767e1137755dd988e669795519f3506a4e77c810a8de474a272dbd87b21548b7",
-  "core_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+  "implementation": "biomedmcp/0.3.1",
+  "qualified_at": "2026-12-15T04:02:14.568814+00:00",
+  "junit_sha256": "c1628897ddb40239ef0712c261901623995b4528bbb1c6c114f164d3852ea3d1",
+  "core_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
   "dependencies": {
     "fastmcp": "4.1.2",
     "pydantic": "2.13.5",
@@ -13,7 +13,7 @@
   "sources": {
     "alphamissense": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 55,
       "evidence": [
@@ -53,7 +53,7 @@
     },
     "chembl": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "3cf1079b50e50aed9ce66ead882f8db2ca19ddacb6eb31c08f247956e45f190a",
+      "implementation_sha256": "c121fb7d2cb2daaa6c8323a431bc47b6ea07f6699f794a06d95d1c677e27687f",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 32,
       "evidence": [
@@ -67,7 +67,7 @@
     },
     "civic": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 97,
       "evidence": [
@@ -79,23 +79,23 @@
     },
     "clingen": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
-      "test_count": 111,
+      "test_count": 115,
       "evidence": [
         "tests/unit/sources/test_clingen_responses.py",
         "tests/unit/records/test_typed_variant_assertions.py"
       ],
       "evidence_sha256": {
-        "tests/unit/sources/test_clingen_responses.py": "3a8e58714d423820456023823ed4e011ce0971bb653f63404f548fa7d1757a2c",
+        "tests/unit/sources/test_clingen_responses.py": "7818155761ccff8076174a2a27cd34344883a18846f25d2d01c92fe5e4f6706a",
         "tests/unit/records/test_typed_variant_assertions.py": "6aac765ba615b9ed8a9d6a8707951bc8c1d09a739ebf7300c1992803039cee77"
       }
     },
     "clinical-trials": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "3eb7b245e13055cc775d8ae8f46c1077048a4457e83289d3b5e391c13ae7feac",
+      "implementation_sha256": "1fedf3805664568ead61fb8712ab68af4d8e1901c1663771ebb2cb49cb7ebfd6",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
-      "test_count": 131,
+      "test_count": 132,
       "evidence": [
         "tests/unit/adapters/test_adapter_inventory.py",
         "tests/unit/sources/test_clinical_trials_responses.py",
@@ -103,13 +103,13 @@
       ],
       "evidence_sha256": {
         "tests/unit/adapters/test_adapter_inventory.py": "08f2669cb9b0c2d49c3d1721148dcc09804cdae2b85153281a2580419de934e1",
-        "tests/unit/sources/test_clinical_trials_responses.py": "ab49df82e0b90a868cc74f81f08873e5a0f00f89b10c1d36f81b9d989402dd80",
+        "tests/unit/sources/test_clinical_trials_responses.py": "6e7396621eb9719281f04ec451f5a9fb18277c7b8d2fb8fa94961fb01d5b8de7",
         "tests/unit/records/test_typed_trial_records.py": "06dea2fc815567a2f84decb5348abf1e989d519228c31f6c2d6ed27ae3921677"
       }
     },
     "complexportal": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 87,
       "evidence": [
@@ -145,9 +145,9 @@
     },
     "ensembl": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "17695bb1cd70f455e23b8ba06ca3b03a914cf7dc8dd3909bc953291860f72f80",
+      "implementation_sha256": "18c8f320cf026d315dcc496c6f8bf44c49569f6c6d9c7c4f00bc8333b91f371b",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
-      "test_count": 179,
+      "test_count": 180,
       "evidence": [
         "tests/unit/adapters/test_adapter_inventory.py",
         "tests/unit/sources/test_ensembl_contracts.py",
@@ -156,12 +156,12 @@
       "evidence_sha256": {
         "tests/unit/adapters/test_adapter_inventory.py": "08f2669cb9b0c2d49c3d1721148dcc09804cdae2b85153281a2580419de934e1",
         "tests/unit/sources/test_ensembl_contracts.py": "2c75b235ff2d485e064e34ea7dfe0480de37bb188ae8a7151c2f6b2c6e94396c",
-        "tests/unit/sources/test_ensembl_genome_contracts.py": "d1d57f559e66d1595d019de38e1ab4704c0f7fea6744974a89acbd78371b9604"
+        "tests/unit/sources/test_ensembl_genome_contracts.py": "2d732317f29d66d0f2c97c3fc2ccae3f894764518ede74f9b6faa781954d76bf"
       }
     },
     "europepmc": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 129,
       "evidence": [
@@ -179,7 +179,7 @@
     },
     "eve": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 31,
       "evidence": [
@@ -191,7 +191,7 @@
     },
     "gencc": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 58,
       "evidence": [
@@ -203,7 +203,7 @@
     },
     "gnomad": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 130,
       "evidence": [
@@ -219,7 +219,7 @@
       "kind": "endpoint_contract",
       "implementation_sha256": "e8c9f7b20b7f06a0915f6386ab35ab4cf4d7d1e56e57d4133354b76966bbbd12",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
-      "test_count": 398,
+      "test_count": 409,
       "evidence": [
         "tests/unit/adapters/test_adapter_inventory.py",
         "tests/unit/sources/test_gtex_responses.py",
@@ -230,7 +230,7 @@
       ],
       "evidence_sha256": {
         "tests/unit/adapters/test_adapter_inventory.py": "08f2669cb9b0c2d49c3d1721148dcc09804cdae2b85153281a2580419de934e1",
-        "tests/unit/sources/test_gtex_responses.py": "103f7a362f6d4944396cf18c3e0fa4fef60dcf17df871b1e8cd9c562dc991d12",
+        "tests/unit/sources/test_gtex_responses.py": "61a7611f5c0db7f7f5c0d2df6fcc02dd5343d05426b57d71dd31be609ba57ece",
         "tests/unit/sources/test_gtex_pagination.py": "8a326eaad29ab6350a75cffb609889abefc701f2678d6e2cd5c9fc5e9b932852",
         "tests/unit/sources/test_gtex_reference_identity.py": "389776265c52537369bce13f68cbd98c18ab5e3218ce9e5474779dca44569cb3",
         "tests/unit/records/test_typed_expression_records.py": "4800b333454d9bb4ffc27f403a7dc530deb4c33cc718b4addb4ca5044274cb92",
@@ -239,7 +239,7 @@
     },
     "gwas": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 108,
       "evidence": [
@@ -251,7 +251,7 @@
     },
     "interpro": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 102,
       "evidence": [
@@ -263,7 +263,7 @@
     },
     "monarch": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 19,
       "evidence": [
@@ -314,12 +314,12 @@
       "evidence_sha256": {
         "tests/unit/adapters/test_adapter_inventory.py": "08f2669cb9b0c2d49c3d1721148dcc09804cdae2b85153281a2580419de934e1",
         "tests/unit/adapters/test_retained_routes.py": "7d72a40db3351a3a9f7ed75e72027c850a4ca9d4124f5e3517a56e9efc3033ba",
-        "tests/unit/records/test_qualified_gene_identity.py": "566bb04995a9969c23030aa30bb73a2cbd9b02332816f9af93a162e9c25ce5cf"
+        "tests/unit/records/test_qualified_gene_identity.py": "2bbf7ac674bc2a7bdb52c60927f403b8d108a13264b01b99a29cb2a9cb07b8b1"
       }
     },
     "myvariant": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 118,
       "evidence": [
@@ -333,7 +333,7 @@
       "kind": "endpoint_contract",
       "implementation_sha256": "4adfd81cd89728b58a3113c620df3a82df79275d9b231113dac3bf2cb6363e1f",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
-      "test_count": 198,
+      "test_count": 200,
       "evidence": [
         "tests/unit/adapters/test_adapter_inventory.py",
         "tests/unit/sources/test_ncbi_datasets.py",
@@ -342,14 +342,14 @@
       ],
       "evidence_sha256": {
         "tests/unit/adapters/test_adapter_inventory.py": "08f2669cb9b0c2d49c3d1721148dcc09804cdae2b85153281a2580419de934e1",
-        "tests/unit/sources/test_ncbi_datasets.py": "147c1846dbbbd370aad42fa0fc3193dbc6c057d8f54bc95d3f4958bbd44d39df",
-        "tests/unit/sources/test_ncbi_gene_reports.py": "d1ba4b7bbacab0af96f83f87f1805bd5eba72dfd3ec75e16068d3b3cafe94a00",
+        "tests/unit/sources/test_ncbi_datasets.py": "7f678af727445b5b8b45fe4bac0a7b0306d89344e2d61399280287254d89152c",
+        "tests/unit/sources/test_ncbi_gene_reports.py": "56f2feb743932d7ec74be1f580dc97037884433787276920d7b224d789875333",
         "tests/unit/sources/test_direct_clinvar.py": "2b54dec86275cb81ba0914d58e52d9bdb58e2309e77fe9e91bf790fe2ef86bde"
       }
     },
     "ols": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 107,
       "evidence": [
@@ -373,7 +373,7 @@
     },
     "openalex": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 25,
       "evidence": [
@@ -397,7 +397,7 @@
     },
     "opentargets": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "4147bd709d777d5ae6b6dc98d0d6f71a3b73747a74d189a89ea1f72825a49655",
+      "implementation_sha256": "73b5a0406df3b6130b5d5f8e9886a391833ff590d48f71910c26237ecce96709",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 331,
       "evidence": [
@@ -423,7 +423,7 @@
     },
     "orange-book": {
       "kind": "inventory",
-      "implementation_sha256": "92e6137718ef6fc3b2b7b64b84d504c1d9edd1914bf7e9cbe5fbab2971a75465",
+      "implementation_sha256": "9bd1e76a856cdac195c2fb82c8e3c78ee47673fe8e766596f5c3f49f38e26906",
       "scope": "Retained import/declared operation inventory; provider response semantics not qualified by this inventory",
       "test_count": 2,
       "evidence": [
@@ -435,21 +435,21 @@
     },
     "pdb": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "75b77977be478855e9800e5329e8e2fa605278bb7faa47c3786d3e798165b24d",
+      "implementation_sha256": "86815687841964be9afc72f627acbd5a1d975e73a8ccd70c0913cac7b207c37a",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
-      "test_count": 86,
+      "test_count": 92,
       "evidence": [
         "tests/unit/adapters/test_adapter_inventory.py",
         "tests/unit/sources/test_pdb_responses.py"
       ],
       "evidence_sha256": {
         "tests/unit/adapters/test_adapter_inventory.py": "08f2669cb9b0c2d49c3d1721148dcc09804cdae2b85153281a2580419de934e1",
-        "tests/unit/sources/test_pdb_responses.py": "4fc988b850f98e0802048e88ae289d439f89448209ccc6b30cae48aaece73132"
+        "tests/unit/sources/test_pdb_responses.py": "64877d632787e6ae1064e8e012c2cf8be0076b6165db7e00b7f3476e65dc5bdb"
       }
     },
     "pmc": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 53,
       "evidence": [
@@ -463,7 +463,7 @@
     },
     "protein-atlas": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "afacc2dca604df049bf8f45bbc89dce7f840d5b836e57b91e862778ae0d1c158",
+      "implementation_sha256": "6842992585e48f365b7891784ed7d67887c66deb8d1c9ef6e05e8d1eac6a34e6",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 95,
       "evidence": [
@@ -479,7 +479,7 @@
       "kind": "endpoint_contract",
       "implementation_sha256": "9b702a10d213e18637e7f468588e47d612645bbc5087d90793b48dd67128c70e",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
-      "test_count": 77,
+      "test_count": 79,
       "evidence": [
         "tests/unit/adapters/test_adapter_inventory.py",
         "tests/unit/sources/test_reactome_responses.py",
@@ -488,12 +488,12 @@
       "evidence_sha256": {
         "tests/unit/adapters/test_adapter_inventory.py": "08f2669cb9b0c2d49c3d1721148dcc09804cdae2b85153281a2580419de934e1",
         "tests/unit/sources/test_reactome_responses.py": "824100bfae9922dd7610c93e3b311d628cf5b207de4aaf8b41bf55d644bff8fd",
-        "tests/unit/sources/test_reactome_contracts.py": "bff73df3d4f631c9f54895de05dc25b474b3d11370523cfe7400af932f564702"
+        "tests/unit/sources/test_reactome_contracts.py": "b15a11163aa3c2178746adcd9c023b565c274c25b016c4e3bed37e0d49fc5206"
       }
     },
     "string": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 80,
       "evidence": [
@@ -505,7 +505,7 @@
     },
     "study": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "ae8c34c55a65901051addc6a5b38bcc7e6a5dccb86db9f6657fe6fa4bc3cc8b8",
+      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
       "scope": "Checksummed public study fixtures; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 337,
       "evidence": [
@@ -540,7 +540,7 @@
         "tests/tooling/test_study_algorithm_benchmark.py": "18c604df6ce259a8c26f914e3b846bf978e2d613c3009184da217f634fef512d",
         "tests/unit/studies/test_study_cache.py": "bdc12b023261376c6344f43cdf878ef5c201763aaab80ebe1162349dc3cfc7b3",
         "tests/unit/studies/test_study_resources.py": "a16b0e66f348b7bb81048d67db0eab9ec895c56b9bb021b38d8aeb2886631dfa",
-        "tests/tooling/test_study_resource_benchmark.py": "d0de3d8d3b6e0aba1e203d062c89f5245ae2acc7bcf117dfd9b2be5d83035e44"
+        "tests/tooling/test_study_resource_benchmark.py": "fd9d35fe91642414a30b8af7284e4da0ab2c48975ceacf116634b775e28ebc35"
       }
     },
     "surechembl": {
@@ -563,7 +563,7 @@
     },
     "uniprot": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "278e1dbdb823586ef67942f19164b3a26f8e5bd3eab365b817e26c46cd24ab12",
+      "implementation_sha256": "78489ab7cc7238cc753d61e9d3f4d3fe2317568875f4ee99f8508c96716d3aa9",
       "scope": "Retained import/declared operation inventory; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 134,
       "evidence": [
@@ -588,7 +588,7 @@
     "tests/clinical_trials_helpers.py": "78f237ac560bac70fc66ff08166b832d6080a63ccf85c8cba19cd277f30b28ba",
     "tests/clinvar_helpers.py": "b58f80d8769d80a20a6c692e4c2b106fdde981635c73fc9abbe7921ed143ee75",
     "tests/complexportal_helpers.py": "f17eef20e561a08f3326ed88538be10f267268f591db31e0e7e8328b2fe00137",
-    "tests/conftest.py": "d19ea354105a1c57d5d1b908223a462c753f4c40c3a1bacfa8c32ab5136e8f60",
+    "tests/conftest.py": "7466cddbfbadedda0ca28eca6b55ff104f44315672042705eba4416eb559dcbe",
     "tests/example_helpers.py": "9fdcd6f6723871f6f5603fc31ba1569c832d8ce53c7b10fef063523a924744a6",
     "tests/fixtures/civic-schema-2026-10-09.json": "5e40558295ac49f39a755f0e69c32466f987107472f98770f15c798397505628",
     "tests/fixtures/complexportal-observation-2026-10-11.json": "ed519b9789b59b3b2009d6832e5d55a36fb795781e9f4bceab28e66a65d7f751",
@@ -620,7 +620,7 @@
     "tests/native_helpers.py": "0bc1018960ed577101be9b227408a116fa2f89786bd93614e3d1007cd18e1d10",
     "tests/ncbi_helpers.py": "9ad86aa089a7e30aa908429afcf89522718e766b0b90449e350821bf9f5c0e8c",
     "tests/opentargets_helpers.py": "0ba55a8e339409e98d081d2a6c651759aa0f00e605bd06bddf7bf0b5827e2e96",
-    "tests/redis/test_runtime_redis.py": "5bd8941356935b336ab2c2532984dded0aec4b3e8cdc3b7d241c4485b32b09da",
+    "tests/redis/test_runtime_redis.py": "2191b82cf190857d0484c5930a60d4a7a7ac0f4c107dff56eb3c1e7349700ca7",
     "tests/string_helpers.py": "2a85979a9a816c34c5418bb5eec550f43bf41191a019f4cfda9914220607b8ae",
     "tests/synthetic_permissions.py": "cd5af9342b04a6df212be717f968f7d060f66224f3547d893028c0c650b75885",
     "tests/tooling/test_agent_evaluation.py": "8b04ab96b89927581671e90b7e9200d01257d28c1ff8f819d4e3f915a5986d1c",
@@ -633,7 +633,7 @@
     "tests/tooling/test_security_dependencies.py": "89719e408e66cbb5d746ed700f5b93572b228eb0144d56729eddc8c38ee51405",
     "tests/tooling/test_security_scan.py": "1e4fe55c7e0f4783769e1b7b597ab12a7ca58878043dfc6624c1bffc1600b4f2",
     "tests/tooling/test_study_algorithm_benchmark.py": "18c604df6ce259a8c26f914e3b846bf978e2d613c3009184da217f634fef512d",
-    "tests/tooling/test_study_resource_benchmark.py": "d0de3d8d3b6e0aba1e203d062c89f5245ae2acc7bcf117dfd9b2be5d83035e44",
+    "tests/tooling/test_study_resource_benchmark.py": "fd9d35fe91642414a30b8af7284e4da0ab2c48975ceacf116634b775e28ebc35",
     "tests/tooling/test_wheel_distribution.py": "31dd1a40cacfb6b27172ac479282cb038595deaae82173f3f745e9b80dc181f4",
     "tests/unit/adapters/conftest.py": "52110854b0039891c20cd447863d1451f29121b2f2346b59e81db46f910c454c",
     "tests/unit/adapters/test_adapter_catalog_cache.py": "ecdd50636bdbcb6eb3e3a290a58d63f0a83e35e127b0aba908c6797e1c13513f",
@@ -645,15 +645,15 @@
     "tests/unit/adapters/test_mygene_server.py": "8a5eda0d3490d736bec5c955fd24c3223b6dfc3f9ed4be7c1cf62f60adcc6118",
     "tests/unit/adapters/test_opentargets_adapter.py": "c4b5dda080e9f04032153ad38e6c1a80110df58df319cdf4e7206da3ea39b79f",
     "tests/unit/adapters/test_orange_book_server.py": "1e6f5e6dbda85f7d899e29008cd02e65671c86e50d360d62804db29d18e24d38",
-    "tests/unit/adapters/test_provider_availability.py": "f6a4c5c361ca828d7bfb2178e75e32fdc21103616802f0cdfe3e181da2c5081d",
-    "tests/unit/adapters/test_provider_pagination.py": "048e917efc7fdf9ffdfe1cd8cb639350fce4a4e710a8a55c57e77e1498b59908",
+    "tests/unit/adapters/test_provider_availability.py": "23d5607345d3320f6ba3dcf714efecf74978d6b6645a3135a0eeac421922a52d",
+    "tests/unit/adapters/test_provider_pagination.py": "7ccd341b1a9373d1379fc5874a61c8ff22ad7da3008092063918087882bab979",
     "tests/unit/adapters/test_provider_security.py": "91b9fda2596a313c77e91be9f53c5f613a15565c28ba5e168dc0672a98f3b031",
     "tests/unit/adapters/test_removed_source.py": "97ee7060147fabf62f8c2b367538c3bb3e5addc43c81b4f8903f348bd196e1e4",
     "tests/unit/adapters/test_retained_routes.py": "7d72a40db3351a3a9f7ed75e72027c850a4ca9d4124f5e3517a56e9efc3033ba",
-    "tests/unit/catalog/test_boundary_audit.py": "61187eed31b3e1c12cf282da60dfaa03cf635e0e2cac257fbbf965a85ba4307b",
+    "tests/unit/catalog/test_boundary_audit.py": "4286944c36137f28e80b13e65055b032f86324062b06756857dcbdeb3940ec85",
     "tests/unit/catalog/test_cli_contract.py": "a7fc599dd72a2d0636d4cee38da7f9a16afc6ab1d49e783b7069c74ed661f103",
     "tests/unit/catalog/test_cli_pagination.py": "8acd7522df5d4f97a1defae8dc9caebc4da151a11b2e119fdd2897854ecf4d9f",
-    "tests/unit/catalog/test_directory_readiness.py": "9bbe49b4155569ae06cd9ecddb0ac6bccf1cc8426aac9bae40e05537f5dabfd2",
+    "tests/unit/catalog/test_directory_readiness.py": "b11efb263663c38036d1bbc883d4b01dfc194bfe8b59d8c51b1ce916241b95f2",
     "tests/unit/catalog/test_dossier_view.py": "b01dc634e5e1534559d407d50369816ebcfe196a8c39b2ec235c0b67e2eec579",
     "tests/unit/catalog/test_example_requests.py": "2d1a361bf781ba6855dcaae7690151238f2467e4c92fbd83d84c23824c0be9cf",
     "tests/unit/catalog/test_extensions.py": "5b028157d99494f8199e5a710418ae3b9da6f888f689f8efbf746691dc13e04c",
@@ -662,24 +662,27 @@
     "tests/unit/catalog/test_onboarding_workflows.py": "96f73ad3e73153f9bbd88da09857bf5f720178ef2e31865100666c8929d41c8f",
     "tests/unit/catalog/test_production_shapes.py": "0c99f0a44e8f37b6319792e6436f7aa79f1596ce42ef4792a7e24f44a01e173b",
     "tests/unit/catalog/test_public_examples.py": "9c5a1b6f1a1082773a96de09a4785b4add9f87907bce3645ab9b5cfe5ce4fe10",
-    "tests/unit/catalog/test_public_tool_contracts.py": "38efd957c76f32e1b5b00f6f6a846dfd20510ae51703f50fa6fd539ba7be6fb2",
+    "tests/unit/catalog/test_public_tool_contracts.py": "5c498cceff8f5ee4acfebf2b5e5170604f187e6cb7b2f577518b8a7840f10859",
     "tests/unit/catalog/test_research_contracts.py": "e678abef85086334c7a6283b3cb640498d40fccd9d4ec91e8cd6fffc543f386e",
     "tests/unit/catalog/test_research_requests.py": "b096480e37efadf0f6006027b457e913655c7c5646d51747d7a779be410bac56",
     "tests/unit/catalog/test_scientific_workflows.py": "3e8f280ba121fe4af8348d27a8ea2263c2a39ed0ae79f926086b8904ec5df6c6",
-    "tests/unit/catalog/test_source_batch_permissions.py": "326f5fbc4d6562bcf53163b73a85fa9034f01e340a0bfae310909038c6c6a2fb",
-    "tests/unit/catalog/test_source_licenses.py": "ae6c7861dfc5211ba275be10137a3ae4099f5e4e8648cdb50142d3954d32c7d3",
+    "tests/unit/catalog/test_source_batch_permissions.py": "1b8f0121f072457fbf3f07e220ae4c5f2fa42358b18b3554528ffe13752755f2",
+    "tests/unit/catalog/test_source_licenses.py": "9695c1b5a0d3032eda1dafed78d063bb34b47e9b77538df2d845c8351d5696cc",
+    "tests/unit/records/test_dec11_review.py": "41dfea269c98c61cddb057ee83034fae21ebefaf76257f27358b5cd514db4661",
+    "tests/unit/records/test_dec12_review.py": "e81d48d4886072e4dc3cd89232e49129664ed2594b3d96eccc2545aaab9c00b9",
     "tests/unit/records/test_deployment_report_fixes.py": "888e1746dcbc8e45da53b355eb68343286f6ed9231704b8f4e8588d2766979ac",
-    "tests/unit/records/test_dossier_evidence.py": "c580426f7f147032163444259a7989e62c89ebc5cbeb97dd58b7555d1c8f680d",
+    "tests/unit/records/test_dossier_evidence.py": "3d61a8344c7d38ccb37ecb366c73ec8f3bb4c84308357eba124cbada48e51b7a",
     "tests/unit/records/test_evidence_receipts.py": "0abba8d46ef221bfc8ce9f3d7de385da604184cfe0124333db0547544ab7ed4a",
     "tests/unit/records/test_evidence_recovery.py": "59ca86c6bd2e0a06ba7d0c02064194b4570cd826703b43f0e0ac8651845dffe0",
     "tests/unit/records/test_label_metadata.py": "cb81772bce12024b1a6adceb1a0792637d577957b50e649e36b89079de0a57d8",
+    "tests/unit/records/test_mouse_transcript_recovery.py": "e297f0ff342947266064f283605ea797f91b869036b61bf1a9f0c353f94841c0",
     "tests/unit/records/test_native_entities.py": "3dc853360433425fa4853838157b83ed1dec765565fc7a3f3b962cc53b2543be",
     "tests/unit/records/test_native_literature.py": "422ebf5587ea717f49e172d518d1d4452c4d499c5c8991a1a975d8d634bc0571",
     "tests/unit/records/test_native_response_shapes.py": "1b34536df0c80e811c8f82d479d85a09ad9fc90de366cfaf4d5aa7940e61ad5b",
     "tests/unit/records/test_native_variants.py": "6a043cb955bd78b226b33047b3b9f3d7017213220ac16f969b3df58e0aad9752",
     "tests/unit/records/test_output_contracts.py": "d5985386e65d5f1811fbfec2ee30624f0518e205751e8ac3c119d9fdba0c6a23",
-    "tests/unit/records/test_public_release.py": "4720996dd459cc79d6e7776711976d248d9a10c333a3b783832baebc62d883d3",
-    "tests/unit/records/test_qualified_gene_identity.py": "566bb04995a9969c23030aa30bb73a2cbd9b02332816f9af93a162e9c25ce5cf",
+    "tests/unit/records/test_public_release.py": "b1f539745d1bbd52356b0ca7b224a648c660c24340ee8f330917ca1b136589fe",
+    "tests/unit/records/test_qualified_gene_identity.py": "2bbf7ac674bc2a7bdb52c60927f403b8d108a13264b01b99a29cb2a9cb07b8b1",
     "tests/unit/records/test_record_schema_resources.py": "d7a1fb33d83d3482b82ce2c98439a14769601c1a3c58fca1d72c6ae934eaea18",
     "tests/unit/records/test_reported_query_regressions.py": "65b80bc0970d0a2a0da1545298bbb3a4002b196442cc43468e3406dc6fcc7e5b",
     "tests/unit/records/test_schema_compaction.py": "9cf1b2376a60a7864a647a12b3aa34ad0fa947552d3371e75418872c4ccff8c5",
@@ -694,7 +697,7 @@
     "tests/unit/records/test_typed_trial_records.py": "06dea2fc815567a2f84decb5348abf1e989d519228c31f6c2d6ed27ae3921677",
     "tests/unit/records/test_typed_variant_assertions.py": "6aac765ba615b9ed8a9d6a8707951bc8c1d09a739ebf7300c1992803039cee77",
     "tests/unit/runtime/test_access_log_redaction.py": "c1a0f805d6ddf92c8627734c467b362f1e13c8e79cec4660a91daeb79475d38b",
-    "tests/unit/runtime/test_anonymous_pagination.py": "613c70d510449c8bf2834a3a9fb142b52712c69fd9292cb4832ee588dfc2f8ce",
+    "tests/unit/runtime/test_anonymous_pagination.py": "34cac464726db6f339c55df119352efb9d2b42ef018a2855ffc31a2369a73bef",
     "tests/unit/runtime/test_auth_branding.py": "0d1036ede714ee24d3d06c279b19e064c8c7c67e3692adbc1d6a508c1d5645c0",
     "tests/unit/runtime/test_bulk_redaction.py": "f46a8a8d0f8bf017b1ffcead1453c18ab9f4ffda3941e7780a454ddd242ea6d8",
     "tests/unit/runtime/test_diagnosis.py": "aea26b84f10ccd699d0ba2163d1cb096f7aa335e4f706e633a98dcb98a67222e",
@@ -721,13 +724,14 @@
     "tests/unit/sources/test_alphamissense.py": "7242552cbd7f6de310ac10ba6eae6ec11b3536fb458c02e1039c1fb1f9402bf1",
     "tests/unit/sources/test_biothings_responses.py": "147d5e24860cf2c63f8125ab1ce6cb86de54a91513819d7b74233dd9d2a0e70e",
     "tests/unit/sources/test_chembl_properties.py": "5014b193a98e7f85e953575b94c51485a02c75a3b66e50e9117c2c8a190c70c0",
+    "tests/unit/sources/test_chembl_search.py": "9648b1b7da99ea8a28acefbaee5093b7e466c1273811ea63656af311548cd2fd",
     "tests/unit/sources/test_civic_responses.py": "1b19045c15f450f6b74785b0da9bc0191edd41ca5bc7acaf2f40f50ec569255d",
-    "tests/unit/sources/test_clingen_responses.py": "3a8e58714d423820456023823ed4e011ce0971bb653f63404f548fa7d1757a2c",
-    "tests/unit/sources/test_clinical_trials_responses.py": "ab49df82e0b90a868cc74f81f08873e5a0f00f89b10c1d36f81b9d989402dd80",
+    "tests/unit/sources/test_clingen_responses.py": "7818155761ccff8076174a2a27cd34344883a18846f25d2d01c92fe5e4f6706a",
+    "tests/unit/sources/test_clinical_trials_responses.py": "6e7396621eb9719281f04ec451f5a9fb18277c7b8d2fb8fa94961fb01d5b8de7",
     "tests/unit/sources/test_complexportal_responses.py": "85392f451e1fbd91b0d44cdb6280feb65ece5e02f78690724355948b67bf29b1",
     "tests/unit/sources/test_direct_clinvar.py": "2b54dec86275cb81ba0914d58e52d9bdb58e2309e77fe9e91bf790fe2ef86bde",
     "tests/unit/sources/test_ensembl_contracts.py": "2c75b235ff2d485e064e34ea7dfe0480de37bb188ae8a7151c2f6b2c6e94396c",
-    "tests/unit/sources/test_ensembl_genome_contracts.py": "d1d57f559e66d1595d019de38e1ab4704c0f7fea6744974a89acbd78371b9604",
+    "tests/unit/sources/test_ensembl_genome_contracts.py": "2d732317f29d66d0f2c97c3fc2ccae3f894764518ede74f9b6faa781954d76bf",
     "tests/unit/sources/test_eve.py": "b9943617062c4c6d1f83b980eda8c5f839e069c7929ac9fb281d7702a0dbf444",
     "tests/unit/sources/test_fulltext_floating_tables.py": "fcfae11e7fa5ae2d545a0d6cc25514314ee3c69cb4285b2dad22bfc31a669c72",
     "tests/unit/sources/test_fulltext_range_contract.py": "346db44f08e91955d08674a5e3aa9be029a0c49d5db2454b4b41891265dee778",
@@ -736,14 +740,14 @@
     "tests/unit/sources/test_gnomad_source_permissions.py": "d4b3e7796c9572a978ec07c7e40926ce552fa1d601aa678d9dcb66552cd54100",
     "tests/unit/sources/test_gtex_pagination.py": "8a326eaad29ab6350a75cffb609889abefc701f2678d6e2cd5c9fc5e9b932852",
     "tests/unit/sources/test_gtex_reference_identity.py": "389776265c52537369bce13f68cbd98c18ab5e3218ce9e5474779dca44569cb3",
-    "tests/unit/sources/test_gtex_responses.py": "103f7a362f6d4944396cf18c3e0fa4fef60dcf17df871b1e8cd9c562dc991d12",
+    "tests/unit/sources/test_gtex_responses.py": "61a7611f5c0db7f7f5c0d2df6fcc02dd5343d05426b57d71dd31be609ba57ece",
     "tests/unit/sources/test_gwas_responses.py": "547b7b4538c2b39e8248ed4a547bd37e24cfa76ed5fe1b9032f02a1a655d23a8",
     "tests/unit/sources/test_hpa_responses.py": "841abc330abcba1a7b2fcf03c8d4f7ea174e3c321f5df848a5acbaa68c911266",
     "tests/unit/sources/test_interpro_responses.py": "01a4ef8e54f501509d82773ec294bd017aa97950adfbbdd25c798a5d25b34c6b",
     "tests/unit/sources/test_monarch_responses.py": "1dfbbe7cc6d83acb79a325aa65454a362ac9046e28096d531416b00733a26b9c",
     "tests/unit/sources/test_myvariant_responses.py": "80e6281393c622d902ceb45fed65110f645449f26d1f1db5749e0fd85d649c20",
-    "tests/unit/sources/test_ncbi_datasets.py": "147c1846dbbbd370aad42fa0fc3193dbc6c057d8f54bc95d3f4958bbd44d39df",
-    "tests/unit/sources/test_ncbi_gene_reports.py": "d1ba4b7bbacab0af96f83f87f1805bd5eba72dfd3ec75e16068d3b3cafe94a00",
+    "tests/unit/sources/test_ncbi_datasets.py": "7f678af727445b5b8b45fe4bac0a7b0306d89344e2d61399280287254d89152c",
+    "tests/unit/sources/test_ncbi_gene_reports.py": "56f2feb743932d7ec74be1f580dc97037884433787276920d7b224d789875333",
     "tests/unit/sources/test_ols_responses.py": "9c78d8a5275671dc0bf6ea2cb1b285a91a8f68b6cbea84e841b3e9347b47649b",
     "tests/unit/sources/test_open_citation_graph.py": "00cf8b1c18afeae4d2155aa97e45b3ebec107b1f08fbb1f91fb4e3e8f1fc225b",
     "tests/unit/sources/test_openalex.py": "9e20cfd46b74dfe88661167fe817ebefbebd867727925301542e8916d5e2ae81",
@@ -753,10 +757,10 @@
     "tests/unit/sources/test_opentargets_responses.py": "a28d59dddf94876c65e22b9acf67f6578a7885c44692b2d1aa49a12dc4d7dca2",
     "tests/unit/sources/test_opentargets_variant_evidence.py": "a57b5192a0641bdb0a40a27ebf8c2cf019a838157275768d5228f91d9f148638",
     "tests/unit/sources/test_opentargets_workflows.py": "df89743d27aa8962b760ae61d76ff8834a315d678ebb2ce7b7b0f9f8f316dcb4",
-    "tests/unit/sources/test_pdb_responses.py": "4fc988b850f98e0802048e88ae289d439f89448209ccc6b30cae48aaece73132",
+    "tests/unit/sources/test_pdb_responses.py": "64877d632787e6ae1064e8e012c2cf8be0076b6165db7e00b7f3476e65dc5bdb",
     "tests/unit/sources/test_pmc_fulltext_fallback.py": "df42ea7ff545b07a426ea75717160ea6281b34f468dcee125cf19438c3dde1ba",
     "tests/unit/sources/test_pubmed_search_parity.py": "da1a0e0aa9cc854eb596dea25b6375dc67b40112588a4359344fb65be512fe08",
-    "tests/unit/sources/test_reactome_contracts.py": "bff73df3d4f631c9f54895de05dc25b474b3d11370523cfe7400af932f564702",
+    "tests/unit/sources/test_reactome_contracts.py": "b15a11163aa3c2178746adcd9c023b565c274c25b016c4e3bed37e0d49fc5206",
     "tests/unit/sources/test_reactome_responses.py": "824100bfae9922dd7610c93e3b311d628cf5b207de4aaf8b41bf55d644bff8fd",
     "tests/unit/sources/test_reactome_trial_serialization.py": "ac21bc2c33c4eec770ffebd0bbef6ee96625d569736d3c6b8db4c95c6f3a3e06",
     "tests/unit/sources/test_source_schemas.py": "d88b7224a887c5acfc3f4b5e3f486ee45dbfde987c3495984ebd0c5e5f6a2324",
@@ -771,7 +775,7 @@
     "tests/unit/studies/test_study_cache.py": "bdc12b023261376c6344f43cdf878ef5c201763aaab80ebe1162349dc3cfc7b3",
     "tests/unit/studies/test_study_concurrent_recovery.py": "6f207b0d3ac7d00628ea856d0a3d3cbecec0812d1959a8ea0be0c838aa8d7e65",
     "tests/unit/studies/test_study_initialization.py": "c9dbb1e31ae30768c03be3e466f54f610222219f973929beb549f9567c5320ef",
-    "tests/unit/studies/test_study_installation.py": "11d1b8918db883766015a1d316dae06d9e6cd7941e2f4a4ddfa636ffa1cf070f",
+    "tests/unit/studies/test_study_installation.py": "e682c18217712e1eeb39b3273230b63a8e0353b85d6b7ea8f0d7945ff1de367c",
     "tests/unit/studies/test_study_metadata_contract.py": "6b3e8ab60f04a5d4a29a6808d0e96f947463e6fe495382a37970bef9ba7898dc",
     "tests/unit/studies/test_study_missingness.py": "8bc476ff6583f89d092bad1881375dabf0a532562033af4e00cf7edcd8040f1c",
     "tests/unit/studies/test_study_patient_inference.py": "34511f9aab4c0b13decd4e1ec0b741f66fafe0340ad3c4cf0284cdbefd15fe3a",

@@ -299,7 +299,11 @@ async def get_regulatory_elements(
         region,
         set(features),
     )
-    return {"species": species, "region": region, "records": result}
+    response = {"species": species, "region": region, "records": result}
+    if any(row.get("assembly_name") is None for row in result):
+        assembly = project_assembly(await ensembl_api_request(f"info/assembly/{species}"))
+        response["reference_assembly"] = assembly["assembly_name"]
+    return response
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)

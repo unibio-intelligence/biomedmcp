@@ -392,7 +392,7 @@
     },
     {
       "source": "myvariant",
-      "review_status": "content_review_required",
+      "review_status": "restricted",
       "release_status": "unreleased",
       "license": "mixed",
       "evidence": [
@@ -480,10 +480,11 @@
       "evidence": [
         "https://www.ebi.ac.uk/ols4/",
         "https://github.com/obophenotype/human-phenotype-ontology/blob/master/LICENSE.md",
-        "https://human-phenotype-ontology.github.io/license.html"
+        "https://human-phenotype-ontology.github.io/license.html",
+        "https://mondo.monarchinitiative.org/pages/download/"
       ],
       "scope": "Current implemented API and returned data",
-      "reason": "Read-only HPO retrieval is enabled; preserve the HPO acknowledgment, source date/version and original ontology content/relationships. The nonmodification clause does not prohibit this read-only integration.",
+      "reason": "Read-only HPO retrieval preserves HPO acknowledgment and original ontology content and relationships. MONDO identifiers and preferred labels preserve the licensed content, release, attribution and original links under CC BY 4.0.",
       "byok": "not_applicable",
       "activation_basis": "owner_default_allow"
     },
@@ -655,9 +656,9 @@
       "reason": "Reactome database records are CC0. Pathway illustrations use CC-BY-4.0 and require attribution.",
       "public_profile": {
         "license": "CC0-1.0",
-        "scope": "Pathway database records and membership only",
+        "scope": "Pathway database records, membership, and separately attributed pathway diagrams",
         "evidence": ["https://reactome.org/license"],
-        "reason": "This profile includes database records and excludes illustrations."
+        "reason": "The profile serves CC0 database records and unmodified pathway graphics under CC BY 4.0, with attribution and a license link on each diagram result."
       },
       "byok": "not_applicable"
     },
@@ -722,7 +723,13 @@
       "scope": "Current implemented API and returned data",
       "reason": "Enabled for bounded research extracts in the declared free service with WHO source URLs and acknowledgment. Commercial use and substantial reproduction require written authorization; this activation does not permit either.",
       "byok": "not_applicable",
-      "activation_basis": "owner_default_allow"
+      "activation_basis": "owner_default_allow",
+      "public_profile": {
+        "review_status": "restricted",
+        "release_status": "unreleased",
+        "license": "LicenseRef-WHO",
+        "reason": "WHO prequalification data require permission for commercial reuse through the hosted connector. The original listing remains available."
+      }
     },
     {
       "source": "who-ivd",
@@ -735,7 +742,13 @@
       "scope": "Current implemented API and returned data",
       "reason": "Enabled for bounded research extracts in the declared free service with WHO source URLs and acknowledgment. Commercial use and substantial reproduction require written authorization; this activation does not permit either.",
       "byok": "not_applicable",
-      "activation_basis": "owner_default_allow"
+      "activation_basis": "owner_default_allow",
+      "public_profile": {
+        "review_status": "restricted",
+        "release_status": "unreleased",
+        "license": "LicenseRef-WHO",
+        "reason": "WHO prequalification data require permission for commercial reuse through the hosted connector. The original listing remains available."
+      }
     },
     {
       "source": "openalex",

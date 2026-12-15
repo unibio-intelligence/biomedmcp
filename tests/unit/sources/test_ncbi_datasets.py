@@ -402,6 +402,27 @@ async def test_project_sample_genomes_match_the_requested_association(datasets_h
     assert requests[0].url.path == "/datasets/v2/genome/" + kind + "/" + accession + "/dataset_report"
 
 
+async def test_hosted_bioproject_projects_only_human_assembly_links(datasets_http, monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    human = deepcopy(ASSEMBLY)
+    human["assembly_info"].update({"bioproject_accession": "PRJNA31257",
+                                   "biosample": {"accession": "SAMN02604091"}})
+    other = deepcopy(human)
+    other.update(accession="GCA_000000111.1", organism={"tax_id": 10090, "organism_name": "Mus musculus"})
+    adapter, calls = datasets_http({"reports": [human, other], "total_count": 2, "next_page_token": "spurious"})
+    service = ResearchService(adapters=adapter)
+    result = await service.source("ncbi", "search_project_sample", {"accession": "PRJNA31257"}, scope="a")
+    assert result.outcome == "partial" and not result.next_actions
+    record, = result.sections["ncbi"].data["records"]
+    assert record == {"id": human["accession"], "tax_id": 9606, "bioproject_accession": "PRJNA31257",
+                      "url": f"https://www.ncbi.nlm.nih.gov/datasets/genome/{human['accession']}/"}
+    assert "SAMN02604091" not in result.model_dump_json() and other["accession"] not in result.model_dump_json()
+    with pytest.raises(ResearchError) as denied:
+        await service.source("ncbi", "search_project_sample",
+                             {"accession": "SAMN02604091", "search_type": "biosample"}, scope="a")
+    assert denied.value.code == "operation_not_enabled" and len(calls) == 1
+
+
 @pytest.mark.parametrize(
     "operation,params",
     [
