@@ -270,7 +270,8 @@ async def get_study_details(
     if include_results:
         fields.append("ResultsSection")
     if active():
-        fields = TRIAL_FIELDS
+        fields = (*TRIAL_FIELDS, "StartDate", "StartDateType", "PrimaryCompletionDate",
+                  "PrimaryCompletionDateType", "CompletionDate", "CompletionDateType")
     result = await ct_api_request(f"studies/{nct_id}", {"fields": ",".join(fields)})
 
     canonical = result["protocolSection"]["identificationModule"]["nctId"]
@@ -535,7 +536,11 @@ async def get_trial_statistics(
     retrieve a trial separately for its full protocol. Follow public next_actions
     for additional windows; counts are not cumulative.
     """
+    from biomedmcp.public_release import TRIAL_FIELDS, active
+
     params = {"pageSize": page_size, "countTotal": True}
+    if active():
+        params["fields"] = ",".join(TRIAL_FIELDS)
     if condition:
         params["query.cond"] = condition
     if phase:
@@ -717,6 +722,8 @@ async def compare_trials(
         ...     comparison_fields=["phase", "status", "enrollment"]
         ... )
     """
+    from biomedmcp.public_release import TRIAL_COMPARISON_FIELDS, gated, selected_fields
+
     comparison_fields = ["phase", "status"] if comparison_fields is None else comparison_fields
     if not 2 <= len(nct_ids) <= 5 or len(set(nct_ids)) != len(nct_ids):
         raise ResearchError("invalid_parameters", "Compare two to five distinct NCT identifiers.")
@@ -724,6 +731,9 @@ async def compare_trials(
         nct(value)
     if not comparison_fields or len(set(comparison_fields)) != len(comparison_fields):
         raise ResearchError("invalid_parameters", "Select each comparison field once.")
+    public = active()
+    if public and any(field not in TRIAL_COMPARISON_FIELDS for field in comparison_fields):
+        raise gated("clinical-trials", message="The hosted comparison supports phase, status, enrollment and dates.")
     comparisons, statuses = [], {}
     for nct_id in nct_ids:
         try:
@@ -740,6 +750,9 @@ async def compare_trials(
                 },
                 "outcomes": protocol.get("outcomesModule"),
             }
+            if public:
+                values["enrollment"] = selected_fields(values["enrollment"] or {}, ("count", "type"))
+                values["dates"] = {key: selected_fields(row, ("date", "type")) for key, row in values["dates"].items()}
             fields = {
                 key: {
                     "outcome": "data" if values[key] else "unavailable",
@@ -758,7 +771,7 @@ async def compare_trials(
                 {
                     "nct_id": nct_id,
                     "canonical_nct_id": protocol["identificationModule"]["nctId"],
-                    "data": record,
+                    **({"url": record["url"]} if public else {"data": record}),
                     "fields": fields,
                     "success": True,
                 }

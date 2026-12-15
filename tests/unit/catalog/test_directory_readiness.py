@@ -120,7 +120,7 @@ def test_operation_map_still_documents_every_native_primitive():
 def test_error_guidance_names_the_recovery_tool():
     assert "resolve_entity" in correction_for("unresolved_identity")
     unreleased = correction_for("source_license_unreleased")
-    assert "retrying will not change" in unreleased and "Retry later" not in unreleased
+    assert "provider's terms" in unreleased and "get_capabilities" in unreleased
 
 
 def test_license_notice_keeps_terms_without_unresolved_rights_wording():

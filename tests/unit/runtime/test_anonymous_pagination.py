@@ -118,9 +118,11 @@ async def test_continuation_rechecks_source_permissions_before_cached_overflow(m
     request = SearchRequest(entity="gene", query="BRAF", limit=2)
     with anonymous_pagination(scope=ALICE, resource=RESOURCE):
         first = await service.search(request, scope=ALICE)
-    monkeypatch.setattr(source_licensing, "availability", lambda source: (False, "Source now held"))
+    monkeypatch.setattr(source_licensing, "access_error", lambda _: ResearchError(
+        "operation_not_enabled", "Source now held."
+    ))
     with anonymous_pagination(scope=BOB, resource=RESOURCE):
         with pytest.raises(ResearchError) as error:
             await service.search(request.model_copy(update={"cursor": first.next_cursor}), scope=BOB)
-    assert error.value.code == "source_license_unreleased"
+    assert error.value.code == "operation_not_enabled"
     assert service.providers.search.await_count == 1

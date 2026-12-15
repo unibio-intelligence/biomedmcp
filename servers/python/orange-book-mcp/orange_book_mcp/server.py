@@ -4,6 +4,7 @@ Provides access to FDA's Orange Book database containing approved drug products
 with therapeutic equivalence evaluations, patents, and exclusivity information.
 """
 
+import hashlib
 import io
 import re
 import zipfile
@@ -15,6 +16,8 @@ from fastmcp import FastMCP
 from biomedmcp import transport as httpx
 from biomedmcp.errors import ResearchError, invalid_parameters, provider_tool_boundary
 from biomedmcp.public_release import active as public_release_active
+
+from .public_products import approval_products, generic_products, validate_generic, validate_generic_lookup
 
 # Import ToolAnnotations for Anthropic compliance
 try:
@@ -36,6 +39,13 @@ ORANGE_BOOK_ZIP_URL = "https://www.fda.gov/media/76860/download?attachment"
 PRODUCTS_FILE = "products.txt"
 PATENTS_FILE = "patent.txt"
 EXCLUSIVITY_FILE = "exclusivity.txt"
+
+PUBLIC_APPLICATION_FIELDS = {
+    PRODUCTS_FILE: ("Trade_Name", "Ingredient", "Dosage_Form", "Route", "Strength", "TE_Code", "RLD", "RS"),
+    PATENTS_FILE: ("Patent_No", "Patent_Expire_Date_Text", "Drug_Substance_Flag", "Drug_Product_Flag",
+                   "Patent_Use_Code", "Delist_Flag", "Submission_Date"),
+    EXCLUSIVITY_FILE: ("Exclusivity_Code", "Exclusivity_Date"),
+}
 
 # In-memory cache for Orange Book data (refreshed periodically)
 _data_cache = {}
@@ -93,7 +103,45 @@ async def _fetch_orange_book_file(filename: str) -> pd.DataFrame:
         if not required[filename] <= set(df.columns):
             raise ResearchError("invalid_source_response", "Orange Book columns are incomplete.")
         df = _normalize_columns(df)
+        df.attrs["source_release"] = {
+            "url": ORANGE_BOOK_ZIP_URL, "format": "fda-orangebook-text",
+            "sha256": hashlib.sha256(response.content).hexdigest(),
+        }
         return df
+
+
+async def _public_application_result(application_number, filename, section, count_key):
+    match = re.fullmatch(r"(NDA|ANDA)\s*([0-9]{1,6})", application_number.strip(), re.IGNORECASE)
+    if match is None or int(match[2]) == 0:
+        raise invalid_parameters()
+    application_type, number = match[1].upper(), match[2].zfill(6)
+    kind = "N" if application_type == "NDA" else "A"
+    frame = await _fetch_orange_book_file(filename)
+    identity_fields = ("Appl_Type", "Appl_No", "Product_No")
+    if not set(identity_fields) <= set(frame):
+        raise ResearchError("invalid_source_response", "Orange Book application identity fields are missing.")
+    matches = frame[(frame["Appl_Type"] == kind) & (frame["Appl_No"].astype(str).str.zfill(6) == number)]
+    fields = (*identity_fields, *PUBLIC_APPLICATION_FIELDS[filename])
+    rows = matches[[field for field in fields if field in matches]].head(100).to_dict(orient="records")
+    for row in rows:
+        if any(not isinstance(value, str) or len(value) > 1000 for value in row.values()) or not re.fullmatch(
+            r"[0-9]{3}", row["Product_No"]
+        ):
+            raise ResearchError("invalid_source_response", "Orange Book returned invalid application facts.")
+        row["Appl_No"] = number
+    result = {
+        "source_release": frame.attrs.get("source_release", {"url": ORANGE_BOOK_ZIP_URL, "format": "fda-orangebook-text"}),
+        "application_number": application_type + number,
+        "normalized_application_number": number,
+        section: rows,
+        count_key: len(matches),
+        "coverage": {"returned_rows": len(rows), "exhaustive": len(rows) == len(matches)},
+    }
+    if not rows:
+        result["resolution"] = "empty"
+    elif len(matches) > len(rows):
+        result["section_outcomes"] = {section: {"outcome": "partial"}}
+    return result
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
@@ -102,7 +150,8 @@ async def search_products(
     ingredient: str | None = None,
     trade_name: str | None = None,
     application_number: str | None = None,
-    limit: int = 50
+    limit: int = 50,
+    approval_identifier: str | None = None,
 ) -> dict:
     """
     Search for approved drug products in Orange Book.
@@ -122,6 +171,11 @@ async def search_products(
         search_products(application_number="NDA021462")
     """
     df = await _fetch_orange_book_file(PRODUCTS_FILE)
+    if approval_identifier is not None:
+        if not public_release_active() or not approval_identifier.strip() or any((ingredient, trade_name, application_number)):
+            raise invalid_parameters()
+        return approval_products(df, approval_identifier, limit,
+                                 fallback={"url": ORANGE_BOOK_ZIP_URL, "format": "fda-orangebook-text"})
 
     # Apply filters
     mask = pd.Series([True] * len(df))
@@ -177,6 +231,10 @@ async def get_therapeutic_equivalence(
     Examples:
         get_therapeutic_equivalence(application_number="NDA021462")
     """
+    if public_release_active():
+        result = await _public_application_result(application_number, PRODUCTS_FILE, "products", "product_count")
+        result["te_codes_used"] = list(dict.fromkeys(row["TE_Code"] for row in result["products"]))
+        return result
     df = await _fetch_orange_book_file(PRODUCTS_FILE)
     normalized_application = _normalize_application_number(application_number)
 
@@ -201,10 +259,14 @@ async def get_therapeutic_equivalence(
 async def search_generic_equivalents(
     brand_name: str | None = None,
     ingredient: str | None = None,
-    limit: int = 50
+    limit: int = 50,
+    offset: int = 0,
+    release_sha256: str | None = None,
 ) -> dict:
     """
-    Find generic equivalents for a brand name drug or ingredient.
+    Find generic equivalents for an Orange Book brand or active ingredient.
+    Set exactly one nonblank field, brand_name or ingredient. Omit the other
+    field or set it to null.
 
     Args:
         brand_name: Brand/trade name to find generics for
@@ -218,7 +280,15 @@ async def search_generic_equivalents(
         search_generic_equivalents(brand_name="Lipitor")
         search_generic_equivalents(ingredient="atorvastatin")
     """
-    if not any(value and value.strip() for value in (brand_name, ingredient)):
+    if public_release_active():
+        validate_generic(brand_name, ingredient, limit, offset, release_sha256)
+        frame = await _fetch_orange_book_file(PRODUCTS_FILE)
+        return generic_products(
+            frame, brand_name, ingredient, limit, offset, release_sha256,
+            fallback={"url": ORANGE_BOOK_ZIP_URL, "format": "fda-orangebook-text"},
+        )
+    validate_generic_lookup(brand_name, ingredient)
+    if offset or release_sha256:
         raise invalid_parameters()
     df = await _fetch_orange_book_file(PRODUCTS_FILE)
 
@@ -263,6 +333,8 @@ async def get_patent_info(
     Examples:
         get_patent_info(application_number="NDA021462")
     """
+    if public_release_active():
+        return await _public_application_result(application_number, PATENTS_FILE, "patents", "patent_count")
     df = await _fetch_orange_book_file(PATENTS_FILE)
     normalized_application = _normalize_application_number(application_number)
 
@@ -304,6 +376,8 @@ async def get_exclusivity_info(
     Examples:
         get_exclusivity_info(application_number="NDA021462")
     """
+    if public_release_active():
+        return await _public_application_result(application_number, EXCLUSIVITY_FILE, "exclusivity", "exclusivity_count")
     df = await _fetch_orange_book_file(EXCLUSIVITY_FILE)
     normalized_application = _normalize_application_number(application_number)
 

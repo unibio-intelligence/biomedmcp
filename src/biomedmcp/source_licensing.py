@@ -104,7 +104,7 @@ def review(source):
     row = next((row for row in inventory()["sources"] if row["source"] == source), None)
     if row is not None and public_release.active() and row.get("public_profile"):
         scoped = deepcopy({**row, **row["public_profile"]})
-        if scoped["review_status"] == "permissive":
+        if scoped["review_status"] == "permissive" or scoped["release_status"] == "unreleased":
             scoped.pop("activation_basis", None)
         return scoped
     return (
@@ -122,20 +122,31 @@ def review(source):
     )
 
 
-def availability(source):
+def access_error(source):
+    """Classify a denied source using the effective policy, before any provider read."""
     row = review(source)
-    ready = row["release_status"] == "eligible"
-    if ready and public_release.active() and not public_release.source_enabled(source):
-        return False, str(public_release.gated())
-    return ready, None if ready else "Source integration is unreleased under the source license policy."
+    if row["release_status"] == "unreleased":
+        code = ("source_license_unreleased" if row["review_status"] == "restricted"
+                else "source_permission_unverified")
+        return public_release.gated(source, code=code, message=row["reason"])
+    if public_release.active() and not public_release.source_enabled(source):
+        if source == "orcid":
+            return public_release.gated(
+                source, code="source_not_configured",
+                message="The public ORCID lookup requires a configured, verified snapshot index.",
+            )
+        return public_release.gated(source)
+    return None
+
+
+def availability(source):
+    error = access_error(source)
+    return error is None, str(error) if error else None
 
 
 def require(source):
-    ready, reason = availability(source)
-    if not ready:
-        if public_release.active() and source in public_release.SOURCE_PORTALS:
-            raise public_release.gated(source)
-        raise ResearchError("source_license_unreleased", reason)
+    if error := access_error(source):
+        raise error
 
 
 def operation_allowed(source, operation):
@@ -154,10 +165,12 @@ def operation_allowed(source, operation):
             "get:outcomes",
             "get:concomitant",
             "get:guidance",
+            "get:shortage",
             "endpoint:drug/enforcement",
             "endpoint:drug/event",
             "endpoint:drug/drugsfda",
             "endpoint:drug/label",
+            "endpoint:drug/shortages",
             "endpoint:device/510k",
         },
         "mygene": {
@@ -178,9 +191,7 @@ def require_operation(source, operation):
     if public_release.active() and not operation_allowed(source, operation):
         raise public_release.gated(source)
     if not operation_allowed(source, "relate" if operation.startswith("relate:") else operation):
-        raise ResearchError(
-            "source_license_unreleased", "This source operation is outside the reviewed data projection."
-        )
+        raise public_release.gated(source)
 
 
 def notice(source, *, version=None, retrieved_at=None):
@@ -190,10 +201,10 @@ def notice(source, *, version=None, retrieved_at=None):
         return None
     if public_release.active() and source in public_release.TERMS:
         displayed = {"pubmed": "NLM PubMed", "clinical-trials": "ClinicalTrials.gov", "mygene": "MyGene.info",
-                     "ncbi": "NCBI ClinVar", "orange-book": "FDA Orange Book", "gtex": "GTEx Portal",
+                     "ncbi": "NCBI", "orange-book": "FDA Orange Book", "gtex": "GTEx Portal",
                      "cancerhotspots": "Memorial Sloan Kettering Cancer Center Cancer Hotspots",
                      "orcid": "ORCID Public Data File via the DOI ORCID Index",
-                     "gnomad": "gnomAD", "gwas": "NHGRI-EBI GWAS Catalog", "ols": "Human Phenotype Ontology via OLS",
+                     "gnomad": "gnomAD", "gwas": "NHGRI-EBI GWAS Catalog", "ols": "EMBL-EBI Ontology Lookup Service",
                      "openalex": "OpenAlex", "opentargets": "Open Targets Platform", "reactome": "Reactome",
                      "string": "STRING", "uniprot": "UniProt", "nih-reporter": "NIH RePORTER"}.get(source, source)
         scope = public_release.source_access(source)
@@ -204,21 +215,21 @@ def notice(source, *, version=None, retrieved_at=None):
         if source == "pubmed":
             message += " Bibliographic metadata; cached copies may lag NLM. NLM does not endorse this service."
         if source == "clinical-trials":
-            message += " U.S. Government registry. Projected study identifiers, title, status, phase, enrollment, countries and structured eligibility fields; sponsor narrative, contacts and results tables excluded."
+            message += " U.S. Government registry. Projected study identifiers, title, status, phase, enrollment, countries, eligibility fields and arm and intervention types; sponsor narrative, contacts and results tables excluded."
             if version:
                 message += f" Data processed by ClinicalTrials.gov: {version}."
         if source == "gtex":
             message += " Public aggregate tissue medians. Release currency is not verified; compare with the GTEx Portal. No GTEx endorsement is implied."
         if source == "ols":
-            message += " HPO terms are used with acknowledgment to the Human Phenotype Ontology project."
+            message += " HPO terms acknowledge the Human Phenotype Ontology project. MONDO labels are attributed to the Mondo Disease Ontology under CC BY 4.0."
         if source != "reactome":
             message += f" Data/API license: {row['license']}."
         if source in {"uniprot", "string"}:
             message += " Published metadata fields are projected for display."
         if source == "chembl":
-            message += " Compound identity fields are projected for display."
+            message += " Compound identity, descriptor and measurement fields are projected for display."
         if source == "reactome":
-            message += " CC0 pathway database records; graphics are outside this scope."
+            message += " Pathway database records are CC0. Pathway illustrations are CC BY 4.0 with Reactome attribution."
         if version and source != "clinical-trials":
             message += f" Source release: {version}."
         if retrieved_at:

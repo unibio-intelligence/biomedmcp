@@ -8,11 +8,12 @@ import re
 from biomedmcp import transport as httpx
 from typing import Optional, Literal, List
 from fastmcp import FastMCP
-from biomedmcp.errors import ResearchError, provider_boundary
+from biomedmcp.errors import ResearchError, provider_boundary, provider_tool_boundary
 from biomedmcp.native.shapes import collection, invalid_shape
 from biomedmcp.public_release import active as public_release_active
 from biomedmcp.public_release import selected_fields
-from .properties import analyze_properties
+from .properties import analyze_properties, number
+from . import search
 
 # Import ToolAnnotations for Anthropic compliance
 try:
@@ -70,6 +71,22 @@ def reviewed_identity(row, version):
             "url": f"https://www.ebi.ac.uk/chembl/explore/compound/{identifier}"}
 
 
+async def reviewed_search(operation, params):
+    search.validate(operation, params)
+    version = await data_release()
+    if operation == "advanced_property_search":
+        result = await search.property_page(chembl_api_request, reviewed_identity, version, params)
+    else:
+        await search.require_human_target(chembl_api_request, params["target_chembl_id"])
+        if operation == "search_bioactivities":
+            result = await search.activity_page(chembl_api_request, params)
+        else:
+            result = await search.compare_activities(chembl_api_request, params)
+    if await data_release() != version:
+        raise ResearchError("source_version_changed", "The ChEMBL data release changed during acquisition.", retryable=True)
+    return {**result, "source_release": version, "url": "https://www.ebi.ac.uk/chembl/"}
+
+
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def search_compounds(
     query: str,
@@ -115,8 +132,14 @@ async def search_compounds(
             result = await chembl_api_request("molecule/search", params)
             if await data_release() != version:
                 raise ResearchError("source_version_changed", "The ChEMBL data release changed during acquisition.", retryable=True)
+            rows = collection(result, ("molecules",))
+            page = result.get("page_meta")
+            if not isinstance(page, dict) or type(total := page.get("total_count")) is not int or total < 0:
+                invalid_shape()
+            if page.get("offset") != offset or len(rows) != min(params["limit"], max(0, total - offset)):
+                invalid_shape()
             return {"search_type": "name", "query": query, "source_release": version,
-                    "molecules": [reviewed_identity(row, version) for row in collection(result, ("molecules",))]}
+                    "total": total, "molecules": [reviewed_identity(row, version) for row in rows]}
         result = await chembl_api_request("molecule/search", params)
     elif search_type == "inchi":
         # InChI search using molecule search endpoint
@@ -281,6 +304,7 @@ async def get_target_details(
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+@provider_tool_boundary("chembl")
 async def search_bioactivities(
     target_chembl_id: Optional[str] = None,
     molecule_chembl_id: Optional[str] = None,
@@ -289,7 +313,8 @@ async def search_bioactivities(
     min_value: Optional[float] = None,
     max_value: Optional[float] = None,
     units: Optional[str] = None,
-    limit: int = 25
+    limit: int = 25,
+    offset: int = 0,
 ) -> dict:
     """Search bioactivity measurements and assay results.
 
@@ -316,7 +341,10 @@ async def search_bioactivities(
         # Find activities in specific range
         search_bioactivities(activity_type="IC50", min_value=1, max_value=100, units="nM")
     """
-    params = {"limit": min(limit, 1000)}
+    if public_release_active():
+        return await reviewed_search("search_bioactivities", locals())
+    search.bounds(locals(), "min_value", "max_value")
+    params = {"limit": min(limit, 1000), "offset": offset}
 
     if target_chembl_id:
         params["target_chembl_id"] = target_chembl_id
@@ -328,6 +356,10 @@ async def search_bioactivities(
         params["standard_type"] = activity_type
     if units:
         params["standard_units"] = units
+    if min_value is not None:
+        params["standard_value__gte"] = min_value
+    if max_value is not None:
+        params["standard_value__lte"] = max_value
 
     result = await chembl_api_request("activity", params)
 
@@ -337,7 +369,7 @@ async def search_bioactivities(
             "molecule": molecule_chembl_id,
             "assay": assay_chembl_id,
             "type": activity_type,
-            "value_range": f"{min_value}-{max_value}" if min_value and max_value else None
+            "value_range": f"{min_value}-{max_value}" if min_value is not None and max_value is not None else None
         },
         **result
     }
@@ -366,6 +398,30 @@ async def get_assay_details(
         # Get assay with activity data
         get_assay_details("CHEMBL1217643", include_activities=True, activity_limit=50)
     """
+    if public_release_active():
+        from biomedmcp.public_release import gated
+
+        if include_activities or not re.fullmatch(r"CHEMBL[1-9]\d*", assay_chembl_id):
+            raise gated("chembl", message="Hosted assay lookup serves metadata for one exact human assay.")
+        version = await data_release()
+        result = await chembl_api_request("assay", chembl_id=assay_chembl_id)
+        if not isinstance(result, dict) or result.get("assay_chembl_id") != assay_chembl_id:
+            invalid_shape()
+        if result.get("assay_tax_id") != 9606 or result.get("assay_organism") != "Homo sapiens":
+            raise gated("chembl", message="The provider did not identify this as a human assay.")
+        if await data_release() != version:
+            raise ResearchError("source_version_changed", "The ChEMBL data release changed during acquisition.", retryable=True)
+        for field in ("target_chembl_id", "document_chembl_id"):
+            value = result.get(field)
+            if value is not None and (not isinstance(value, str) or not re.fullmatch(r"CHEMBL[1-9]\d*", value)):
+                invalid_shape()
+        if not isinstance(result.get("assay_type"), str) or not re.fullmatch(r"[A-Z]", result["assay_type"]):
+            invalid_shape()
+        return {
+            **selected_fields(result, ("assay_chembl_id", "assay_type", "assay_organism", "assay_tax_id",
+                                       "target_chembl_id", "document_chembl_id")),
+            "source_release": version, "url": f"https://www.ebi.ac.uk/chembl/explore/assay/{assay_chembl_id}",
+        }
     result = await chembl_api_request("assay", chembl_id=assay_chembl_id)
 
     # Optionally fetch activities for this assay
@@ -383,6 +439,7 @@ async def get_assay_details(
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+@provider_tool_boundary("chembl")
 async def compare_compound_activities(
     molecule_chembl_ids: List[str],
     target_chembl_id: Optional[str] = None,
@@ -409,6 +466,8 @@ async def compare_compound_activities(
         # Compare general activities
         compare_compound_activities(["CHEMBL59", "CHEMBL25", "CHEMBL192"])
     """
+    if public_release_active():
+        return await reviewed_search("compare_compound_activities", locals())
     if len(molecule_chembl_ids) < 2 or len(molecule_chembl_ids) > 10:
         return {"error": "Please provide between 2 and 10 compound IDs"}
 
@@ -568,6 +627,34 @@ async def analyze_compound_properties(
         # Get descriptors
         chembl_id="CHEMBL521", property_type="descriptors"
     """
+    if public_release_active():
+        from biomedmcp.public_release import gated
+
+        if (not chembl_id or not re.fullmatch(r"CHEMBL[1-9]\d*", chembl_id)
+                or smiles is not None or property_type not in {"all", "descriptors", "drug_likeness"}):
+            raise gated("chembl", message="Hosted compound analysis serves descriptors for one exact ChEMBL accession.")
+        version = await data_release()
+        compound = await chembl_api_request("molecule", chembl_id=chembl_id)
+        if await data_release() != version:
+            raise ResearchError("source_version_changed", "The ChEMBL data release changed during acquisition.", retryable=True)
+        identity = reviewed_identity(compound, version)
+        with provider_boundary("chembl"):
+            raw = compound.get("molecule_properties")
+            if raw is not None and not isinstance(raw, dict):
+                invalid_shape()
+            raw = raw or {}
+            measurements = {
+                field: number(raw.get(field), integer=integer, minimum=minimum, maximum=maximum)
+                for field, integer, minimum, maximum in (
+                    ("full_mwt", False, 0, None), ("alogp", False, None, None),
+                    ("hbd", True, 0, None), ("hba", True, 0, None), ("num_ro5_violations", True, 0, 4),
+                )
+            }
+            descriptors = {key: value for key, value in measurements.items() if value is not None}
+            if descriptors.get("full_mwt") == 0:
+                invalid_shape()
+            result = analyze_properties({**identity, "molecule_properties": descriptors}, chembl_id, property_type)
+        return {key: value for key, value in {**result, **identity}.items() if key != "compound_info"}
     if not chembl_id and not smiles:
         return {"error": "Please provide either chembl_id or smiles parameter"}
 
@@ -692,6 +779,7 @@ async def get_cross_references(
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+@provider_tool_boundary("chembl")
 async def advanced_property_search(
     min_mw: Optional[float] = None,
     max_mw: Optional[float] = None,
@@ -700,7 +788,8 @@ async def advanced_property_search(
     max_hbd: Optional[int] = None,
     max_hba: Optional[int] = None,
     ro5_compliant: bool = False,
-    limit: int = 25
+    limit: int = 25,
+    offset: int = 0,
 ) -> dict:
     """Search compounds using multiple chemical and biological property filters.
 
@@ -711,8 +800,9 @@ async def advanced_property_search(
         max_logp: Maximum LogP value
         max_hbd: Maximum hydrogen bond donors
         max_hba: Maximum hydrogen bond acceptors
-        ro5_compliant: Only return Lipinski Rule of Five compliant compounds
-        limit: Number of results to return (1-1000)
+        ro5_compliant: Keep compounds with at most one reported Rule of Five violation
+        limit: Number of results to return (1-25)
+        offset: Position from the previous provider window
 
     Returns:
         Compounds matching the specified property criteria
@@ -726,34 +816,6 @@ async def advanced_property_search(
         ... )
 
         # Find small molecules
-        advanced_property_search(min_mw=100, max_mw=300, limit=50)
+        advanced_property_search(min_mw=100, max_mw=300, limit=25)
     """
-    # Build query filters
-    filters = []
-    if min_mw is not None:
-        filters.append(f"min_mw={min_mw}")
-    if max_mw is not None:
-        filters.append(f"max_mw={max_mw}")
-    if min_logp is not None:
-        filters.append(f"min_logp={min_logp}")
-    if max_logp is not None:
-        filters.append(f"max_logp={max_logp}")
-    if max_hbd is not None:
-        filters.append(f"max_hbd={max_hbd}")
-    if max_hba is not None:
-        filters.append(f"max_hba={max_hba}")
-
-    # Note: ChEMBL API has limited support for property-based filtering
-    # This would require using their advanced search or filter endpoints
-
-    return {
-        "message": "Advanced property search requires ChEMBL advanced search interface",
-        "filters": {
-            "mw_range": f"{min_mw}-{max_mw}" if min_mw and max_mw else None,
-            "logp_range": f"{min_logp}-{max_logp}" if min_logp and max_logp else None,
-            "max_hbd": max_hbd,
-            "max_hba": max_hba,
-            "ro5_compliant": ro5_compliant
-        },
-        "note": "Use search_compounds() with specific compound IDs or names, then filter results by properties"
-    }
+    return await reviewed_search("advanced_property_search", locals())

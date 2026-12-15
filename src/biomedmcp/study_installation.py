@@ -27,7 +27,7 @@ def require_data_rights(entry):
         or not rights["evidence_url"].startswith("https://")
     ):
         raise ResearchError(
-            "source_license_unreleased",
+            "source_permission_unverified",
             "Every installed study needs reviewed permissive rights covering all declared files.",
         )
 

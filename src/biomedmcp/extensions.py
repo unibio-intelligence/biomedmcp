@@ -242,7 +242,8 @@ class ExtendedSources:
             return PROFILE_MODELS[source]
         return MODELS.get(source, {})
 
-    def advanced_operations(self, source):
+    @staticmethod
+    def advanced_operations(source):
         if scoped_release() and source in PROFILE_MODELS:
             return PROFILE_MODELS[source].keys()
         return ADVANCED.get(source, ())
@@ -387,7 +388,12 @@ class ExtendedSources:
         request = self.validate(source, operation, params)
         try:
             if source == "clingen":
-                return await getattr(self.variants, operation)(**request.model_dump())
+                data = await getattr(self.variants, operation)(**request.model_dump())
+                if scoped_release():
+                    from .native.clingen import public_reference
+
+                    return public_reference(operation, data)
+                return data
             if source == "ncbi-records":
                 return await self.ncbi(operation, request)
             if source == "cbioportal":

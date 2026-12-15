@@ -192,7 +192,7 @@ async def validate_case(service, case):
         _, selected = service._search_plan(model)
         sources, sections = set(selected), set(selected)
     elif operation == "query_source":
-        service._source_route(model.source, model.operation, model.params)
+        await service._source_route(model.source, model.operation, model.params)
         sources = sections = {model.source}
     else:
         raise ResearchError("invalid_probe", "Canaries must be bounded evidence retrievals.")

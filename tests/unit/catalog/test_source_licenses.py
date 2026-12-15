@@ -74,11 +74,29 @@ def test_reviewed_permissive_sources_have_evidence_and_keep_attribution(source):
 
 def test_unknown_sources_are_fail_closed_and_review_objects_cannot_mutate_policy():
     assert source_licensing.availability("new-unreviewed-provider")[0] is False
+    assert source_licensing.access_error("new-unreviewed-provider").code == "source_permission_unverified"
     copy = source_licensing.review("myvariant")
     copy["release_status"] = "eligible"
     copy["evidence"].clear()
     assert source_licensing.review("myvariant")["release_status"] == "unreleased"
     assert source_licensing.review("myvariant")["evidence"]
+
+
+def test_public_policy_reserves_the_license_error_for_sources_with_documented_restrictions(monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    monkeypatch.delenv("UBI_ORCID_PUBLIC_INDEX", raising=False)
+    denials = {
+        source: error.code for source in source_names()
+        if (error := source_licensing.access_error(source))
+    }
+    assert {source for source, code in denials.items() if code == "source_license_unreleased"} == {
+        "disgenet", "myvariant", "oncokb", "patents", "who", "who-ivd",
+    }
+    assert denials["orcid"] == "source_not_configured"
+    assert denials["study"] == "operation_not_enabled"
+    with pytest.raises(ResearchError) as error:
+        source_licensing.require_operation("opentargets", "search_drugs")
+    assert error.value.code == "operation_not_enabled"
 
 
 def test_diagnostic_recovery_does_not_suggest_unlocking_license_holds_with_keys():

@@ -10,6 +10,50 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .errors import ResearchError
 
+TRIAL_RESULTS_GUIDANCE = (
+    "has_results is the registry posting flag: true means posted, false means not posted, "
+    "and null means unknown. This profile provides registry metadata. Follow the study URL for outcome tables."
+)
+
+
+def trial_identifier(value):
+    value = value.strip()
+    nct = r"NCT[0-9]{8}"
+    match = re.fullmatch(nct, value, re.IGNORECASE)
+    if match and value.upper() != "NCT00000000":
+        return value.upper()
+    match = re.fullmatch(
+        rf"https://clinicaltrials\.gov/study/({nct})/?(?:\?[^#\s]*)?(?:#[^\s]*)?", value, re.IGNORECASE
+    )
+    if match and len(re.findall(nct, value, re.IGNORECASE)) == 1 and match[1].upper() != "NCT00000000":
+        return match[1].upper()
+    raise ResearchError(
+        "invalid_identifier", "Expected one ClinicalTrials.gov study identifier.",
+        correction="Use NCT06274346 or https://clinicaltrials.gov/study/NCT06274346.",
+        details=[{"path": "$.id", "constraint": "one_nct_id_or_canonical_study_url"}],
+    )
+
+
+def study_url(nct_id):
+    return f"https://clinicaltrials.gov/study/{nct_id}"
+
+
+def trial_lookup(nct_id):
+    return {"tool": "get_record", "arguments": {"entity": "trial", "id": nct_id, "sections": ["record"]}}
+
+
+def restricted_trial_results(nct_id):
+    return {"status": "unavailable", "reason": "operation_not_enabled", "url": study_url(nct_id)}
+
+
+def trial_links(nct_id):
+    from .public_release import active
+
+    return {
+        "url": study_url(nct_id), "nct_id": nct_id, "lookup_action": trial_lookup(nct_id),
+        **({"results_availability": restricted_trial_results(nct_id)} if active() else {}),
+    }
+
 
 @cache
 def registry_countries():
@@ -154,6 +198,9 @@ class TrialRecord(BaseModel):
     enrollment: TrialEnrollment
     has_results: bool | None
     results_missingness: Literal["reported", "not_supplied", "not_normalized"]
+    nct_id: str | None = Field(default=None, pattern=r"^NCT[0-9]{8}$")
+    lookup_action: dict | None = None
+    results_availability: dict | None = None
     source_release: str | None = None
     evidence_ids: list[str] = Field(default_factory=list)
 
@@ -204,7 +251,7 @@ def trial_record(row, source):
             invalid_trial()
         ids = [{"namespace": "nct", "value": value} for value in [identity.get("nctId"), *aliases]]
         values = {
-            "url": f"https://clinicaltrials.gov/study/{identity.get('nctId')}",
+            **trial_links(identity.get("nctId")),
             "title": identity.get("briefTitle"),
             "status": status,
             "phases": phases,

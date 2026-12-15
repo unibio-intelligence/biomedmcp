@@ -74,7 +74,10 @@ async def test_search_uses_current_filters_sorts_and_preserves_provider_continua
     assert result["coverage"]["accessible_window_exhausted"] is False
 
 
-async def test_actual_mcp_search_continuation_is_executable_without_repeating_first_window(wire):
+@pytest.mark.parametrize("scoped", [False, True])
+async def test_actual_mcp_search_continuation_is_executable_without_repeating_first_window(wire, monkeypatch, scoped):
+    if scoped:
+        monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     offsets = []
 
     def handler(request):
@@ -108,6 +111,17 @@ async def test_actual_mcp_search_continuation_is_executable_without_repeating_fi
     assert second["sections"]["pdb"]["data"]["records"][0]["identifier"] == "1HH3"
     assert not second["next_actions"]
     assert first["provenance"] and second["provenance"]
+    if scoped:
+        assert "results" not in first["sections"]["pdb"]["data"]
+
+
+async def test_public_quality_returns_metadata_and_validation_category_names(wire, monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    adapter = wire(lambda _: httpx.Response(200, json=ENTRY))
+    data = await adapter.call("pdb", "get_structure_quality", {"pdb_id": "4HHB"})
+    assert data["pdb_id"] == "4hhb" and data["resolution"] == [1.74]
+    assert data["validation_categories"] == sorted(key for key in ENTRY if key.startswith("pdbx_vrpt_"))
+    assert "full_data" not in data and "validation_summary" not in data
 
 
 @pytest.mark.parametrize("offset,total", [(0, 0), (2, None)])
@@ -265,9 +279,12 @@ async def test_observed_entry_revision_is_cited_without_claiming_live_replay(wir
 
 
 @pytest.mark.parametrize("format,content", [("mmcif", CIF), ("pdb", PDB), ("xml", XML)])
+@pytest.mark.parametrize("scoped", [False, True])
 async def test_coordinate_download_has_entry_identity_finite_coordinates_and_exact_bytes(
-    wire, format, content
+    wire, monkeypatch, format, content, scoped
 ):
+    if scoped:
+        monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     value = await wire(lambda _: httpx.Response(200, text=content)).call(
         "pdb", "download_structure", {"pdb_id": "4HHB", "format": format}
     )
@@ -275,6 +292,9 @@ async def test_coordinate_download_has_entry_identity_finite_coordinates_and_exa
     assert value["content_sha256"] == hashlib.sha256(content.encode()).hexdigest()
     assert value["content_utf8_bytes"] == len(content.encode())
     assert "not independently verified" in value["coordinate_checks"]
+    if scoped:
+        assert value["content"] == content and value["license"] == "CC0-1.0"
+        assert value["download_url"].startswith("https://files.rcsb.org/download/4hhb.")
 
 
 async def test_cif_quoting_comments_and_single_row_category_remain_valid(wire):
@@ -366,6 +386,19 @@ async def test_binary_or_oversized_inline_downloads_fail_without_evidence(wire, 
             "pdb", "download_structure", {"pdb_id": "4HHB", "format": "mmcif"}
         )
     assert error.value.code in {"invalid_source_response", "source_response_budget"}
+
+
+async def test_hosted_oversized_download_returns_official_link(wire, monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    from pdb_mcp import contracts
+
+    monkeypatch.setattr(contracts, "FILE_BYTES", 10)
+    value = await wire(lambda _: httpx.Response(200, text=CIF)).call(
+        "pdb", "download_structure", {"pdb_id": "4HHB", "format": "mmcif"}
+    )
+    assert value["download_url"] == "https://files.rcsb.org/download/4hhb.cif"
+    assert value["content_location"] == "external_provider"
+    assert "content" not in value and value["identity_checked"] is False
 
 
 async def test_offset_boundary_keeps_evidence_without_emitting_an_invalid_next_action(wire):

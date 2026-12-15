@@ -20,13 +20,16 @@ def synthetic_source_permissions(request, monkeypatch):
     if request.node.get_closest_marker("source_permissions"):
         return
     from biomedmcp import source_licensing
+    from biomedmcp.errors import ResearchError
     from biomedmcp.source_policy import source_names
 
     fixture_sources = set(source_names())
     monkeypatch.setattr(
         source_licensing,
-        "availability",
-        lambda source: (True, None) if source in fixture_sources else (False, "Unknown fixture source"),
+        "access_error",
+        lambda source: None if source in fixture_sources else ResearchError(
+            "source_permission_unverified", "Unknown fixture source."
+        ),
     )
     monkeypatch.setattr(
         source_licensing, "operation_allowed", lambda source, operation: source in fixture_sources

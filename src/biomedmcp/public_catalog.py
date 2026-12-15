@@ -26,8 +26,10 @@ from .examples import description as example_description
 from .extensions import PROFILE_MODELS, StudyRequest
 from .native.catalog import ADVANCED, RECORD_OWNER, RELATIONS, SEARCH_SOURCES, SECTION_DEPENDENCIES
 from .native.catalog import SECTIONS as NATIVE_SECTIONS
+from .native.mouse_transcripts import CURSOR_PATTERN as MOUSE_TRANSCRIPT_CURSOR
 from .pagination import MAX_PROVIDER_PAGE
 from .source_licensing import review as license_review
+from .trial_records import TRIAL_RESULTS_GUIDANCE
 
 
 def released(source):
@@ -173,6 +175,19 @@ class GeneAnnotationParameters(StrictModel):
     page: int = Field(default=0, ge=0, le=MAX_PROVIDER_PAGE, description="Zero-based page.")
 
 
+class TranscriptParameters(GeneAnnotationParameters):
+    cursor: str | None = Field(
+        default=None, max_length=2048, pattern=MOUSE_TRANSCRIPT_CURSOR,
+        description="Use the cursor emitted to recover a mouse gene record's omitted transcripts.",
+    )
+
+    @model_validator(mode="after")
+    def fixed_continuation_window(self):
+        if self.cursor is not None and self.model_fields_set & {"limit", "page"}:
+            raise ValueError("The transcript cursor fixes the page boundary and size.")
+        return self
+
+
 class FulltextParameters(FulltextWindow):
     """One-based inclusive lines, end >= start, up to 100. Defaults: 1–100."""
 
@@ -207,7 +222,7 @@ class RecordParameters(StrictModel):
     expression: ExpressionParameters | None = None
     eqtl: QTLParameters | None = None
     sqtl: QTLParameters | None = None
-    transcripts: GeneAnnotationParameters | None = None
+    transcripts: TranscriptParameters | None = None
     exons: GeneAnnotationParameters | None = None
     genetics: GeneAnnotationParameters | None = None
     fulltext: FulltextParameters | None = None
@@ -400,9 +415,9 @@ TITLES = {
 }
 BASE_DESCRIPTIONS = {
     "search_records": "Search genes, proteins, drugs, diseases, pathways, phenotypes, variants, pharmacogenomics, GWAS, diagnostics, adverse events, studies, patents, or authors. For GWAS associations, set filters.trait to a trait name or ontology ID, or use filters.gene for a mapped gene. Papers: search_literature. Trials: search_trials.",
-    "get_record": "Fetch one record by ID with optional evidence sections, e.g. gene expression/eqtl/diseases/druggability, drug label/safety, article fulltext, trial eligibility, protein domains/structures. Variants: get_variant_evidence. List an entity's sections with get_capabilities(entity=...).",
+    "get_record": "Fetch one record by ID with optional evidence sections, e.g. gene expression/eqtl/diseases/druggability, drug label/safety, article fulltext, trial registry status, protein domains/structures. Variants: get_variant_evidence. List an entity's sections with get_capabilities(entity=...).",
     "search_literature": "Search papers across PubMed, Europe PMC, PubTator and LitSense with date, author, journal and article-type filters. no_preprints/open_access require filters.source=europepmc or all; omit them for PubMed. Deduplicates across sources and reports each source's outcome. Read abstracts or full text with get_record(entity=article).",
-    "search_trials": "Search clinical trials by condition, intervention, phase, and overall recruitment status. ClinicalTrials.gov also supports a listed-site country filter. Read arms, eligibility, or outcomes with get_record(entity=trial).",
+    "search_trials": "Search clinical trials by condition, intervention, phase, and overall recruitment status. ClinicalTrials.gov also supports a listed-site country filter. Open a trial with its returned lookup_action or an NCT ID.",
     "get_variant_evidence": "Get evidence for one variant (rsID, gene + protein change, HGVS or chr:pos:ref:alt). Defaults: ClinVar, gnomAD population, CIViC. Population supports direct GRCh38 SNVs; other IDs need MyVariant mapping, which may be unreleased. Usually omit sources; select sections=['clinvar'] for ClinVar alone (its source ID is ncbi, not clinvar). Add predictions (AlphaMissense), eve, hotspots, gwas or cbioportal. Ambiguous assembly or transcript is reported, not guessed; predictions keep source and uncertainty.",
     "analyze_study": "Analyze an installed public cancer genomics study: gene_profile, mutation_cohort, survival, compare, co_occurrence, filter_cohort, top_mutated. List installed studies with get_capabilities(source=study); ubi_synthetic is invented demo data. Report sample denominators and exclusions.",
     "resolve_entity": "Map a name, alias or ambiguous identifier to exact species-qualified IDs before joining evidence. Returns candidates when ambiguous; a provider match score alone is not identity. Skip when you already hold an exact ID.",
@@ -412,6 +427,41 @@ BASE_DESCRIPTIONS = {
 }
 
 DESCRIPTIONS = {name: example_description(text, name) for name, text in BASE_DESCRIPTIONS.items()}
+
+PUBLIC_PROFILE_DESCRIPTIONS = {
+    "search_records": "Search reviewed biomedical records. Drug searches default to ChEMBL compound names "
+                      "and disease searches use MONDO disease terms via OLS. Call get_capabilities(entity=...) "
+                      "for available sources. Papers: search_literature. Trials: search_trials.",
+    "get_record": "Fetch one record and its requested evidence sections. Call get_capabilities(entity=...) "
+                  "to see the sections and providers available on this deployment. For trials, use an NCT ID "
+                  "or a ClinicalTrials.gov study URL. Read the record, eligibility, locations or arms. "
+                  + TRIAL_RESULTS_GUIDANCE,
+    "search_literature": "Search reviewed citation metadata with original publication links. Europe PMC supplies "
+                         "the open_access and no_preprints filters. "
+                         "Call get_capabilities(entity=\"article\") for the source and filter options.",
+    "search_trials": "Search trial registry metadata by condition, intervention, phase, recruitment status "
+                     "or listed-site country. Use a result's lookup_action to open the same study. "
+                     + TRIAL_RESULTS_GUIDANCE,
+    "get_variant_evidence": "Get reviewed evidence for one exact variant. Specify the assembly for coordinates. "
+                            "When sections are omitted, the service selects the default sections that support "
+                            "the supplied identifier and lists any omitted sections under coverage_limits. "
+                            "Call get_capabilities(entity=\"variant\") for section and source options.",
+    "find_related": "Find articles or trials linked to a verified gene. See get_capabilities(entity=\"gene\") "
+                    "for the available relationships.",
+    "build_dossier": "Build a bounded research dossier with citations and per-source outcomes. "
+                     "Call get_capabilities() for the available workflows and get_capabilities(entity=...) "
+                     "for supported sections.",
+    "query_source": "Call a reviewed source-specific operation. Use get_capabilities(source=...) to see "
+                    "supported operations, argument schemas and content limits.",
+}
+
+
+def tool_description(name):
+    from .public_release import active
+
+    if active() and name in PUBLIC_PROFILE_DESCRIPTIONS:
+        return example_description(PUBLIC_PROFILE_DESCRIPTIONS[name], name)
+    return DESCRIPTIONS[name]
 
 
 def exposed_tools():
@@ -441,6 +491,24 @@ def connector_schema(operation):
     # Entity-specific validation remains in the server and discovery schemas.
     if operation in {"get_record", "search_records"}:
         value.pop("allOf", None)
+    from .public_release import GRANTS, REVIEWED_ENTITIES, WORKFLOWS, active
+
+    if active() and operation in {"get_record", "search_records"}:
+        entity = value["properties"]["entity"]
+        entity["enum"] = [name for name in entity["enum"] if name in REVIEWED_ENTITIES]
+    if active() and operation in {"get_record", "get_variant_evidence", "build_dossier"}:
+        reviewed = {route[4:] for routes in GRANTS.values() for route in routes if route.startswith("get:")}
+        sections = value["properties"]["sections"]["items"]
+        sections["enum"] = [name for name in sections["enum"] if name in reviewed]
+    if active() and operation == "build_dossier":
+        workflow = value["properties"]["workflow"]
+        workflow["enum"] = [name for name in workflow["enum"] if name in WORKFLOWS]
+    if active() and operation == "query_source":
+        from .extensions import ExtendedSources
+
+        source = value["properties"]["source"]
+        source["enum"] = [name for name in source["enum"]
+                          if set(ExtendedSources.advanced_operations(name)) & GRANTS.get(name, frozenset())]
     return value
 
 
@@ -743,7 +811,7 @@ def public_capabilities(value):
     value["routing"] = routing_text(exposed)
     from .utility_contracts import UTILITY_DESCRIPTIONS
 
-    descriptions = DESCRIPTIONS | UTILITY_DESCRIPTIONS
+    descriptions = {name: tool_description(name) for name in DESCRIPTIONS} | UTILITY_DESCRIPTIONS
     from .public_release import SCOPE, active, capabilities
 
     value["tools"] = [{"name": name, "description": SCOPE + " " + descriptions[name] if active() else descriptions[name]}

@@ -184,6 +184,19 @@ SECTIONS.pop("sequence")
 
 SEARCH_SOURCES["drug"] = ["mychem", "ema", "who"]
 SEARCH_SOURCES["diagnostic"].append("who-ivd")
+
+
+def search_sources(entity):
+    from ..public_release import active
+
+    if active():
+        if entity == "drug":
+            return ["chembl", *SEARCH_SOURCES["drug"]]
+        if entity == "disease":
+            return ["ols", *SEARCH_SOURCES["disease"]]
+    return SEARCH_SOURCES.get(entity, [])
+
+
 SECTION_ALTERNATIVES = {
     "article": {"fulltext": ["europepmc", "pmc"], "assets": ["europepmc", "pmc"]},
     "drug": {

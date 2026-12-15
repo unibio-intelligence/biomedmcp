@@ -126,7 +126,7 @@ async def test_native_benchmark_refuses_unknown_or_restricted_data(profiler, stu
             repeats=2,
             reader=UnitMemory(),
         )
-    assert caught.value.code == "source_license_unreleased"
+    assert caught.value.code == "source_permission_unverified"
 
 
 async def test_wrong_scientific_outcome_cannot_be_reported_as_qualified(profiler, study):

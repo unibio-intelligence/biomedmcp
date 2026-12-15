@@ -46,7 +46,7 @@ def test_code_license_or_restricted_unknown_data_never_installs(study, tmp_path,
     manifest.write_text(json.dumps(document))
     with pytest.raises(ResearchError, match="reviewed permissive rights") as caught:
         install_release(manifest, directory.parent, tmp_path / "releases")
-    assert caught.value.code == "source_license_unreleased"
+    assert caught.value.code == "source_permission_unverified"
     assert not (tmp_path / "releases").exists()
 
 

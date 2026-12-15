@@ -576,7 +576,7 @@ EXAMPLES += (
 EXAMPLES += (
     example(
         "trial-record",
-        "A known trial's protocol and posted results",
+        "A known trial's registry metadata and results-posting flag",
         "get_record",
         {"entity": "trial", "id": "NCT04368728"},
     ),
@@ -762,6 +762,8 @@ def release_examples():
         by_id("gene-record"), by_id("gene-search"), by_id("literature-date"), by_id("trial-phase"),
         example("pubmed-record", "Publication metadata", "get_record", {"entity": "article", "id": "PMID:28304224"}),
         example("trial-criteria", "Registry eligibility fields", "get_record", {"entity": "trial", "id": "NCT02392559", "sections": ["eligibility"]}),
+        example("trial-result-posting", "Registry results-posting status and study link", "get_record",
+                {"entity": "trial", "id": "https://clinicaltrials.gov/study/NCT04980300", "sections": ["record"]}),
         example("clinvar-record", "ClinVar assertions for an rsID", "get_variant_evidence", {"id": "rs11591147", "sections": ["clinvar"]}),
         example("fda-approvals", "FDA approvals by ingredient", "get_record", {"entity": "drug", "id": "atorvastatin", "sections": ["approvals"]}),
     )

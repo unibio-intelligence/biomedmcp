@@ -54,11 +54,12 @@ class ProviderHTTP:
             # ordinary 30-second HTTP budget. Keep its allowance below the
             # existing 50-second provider budget; parent deadlines still clamp
             # the request, and other routes retain their ordinary timeout.
-            client_options = {"timeout": 45} if (
+            epmc_search = (
                 method == "GET"
                 and parsed.netloc == "www.ebi.ac.uk"
                 and parsed.path == "/europepmc/webservices/rest/search"
-            ) else {}
+            )
+            client_options = {"timeout": 45} if epmc_search else {}
             async with httpx.AsyncClient(**client_options) as client:
                 response = await client.request(method, url, params=params, json=body, headers=headers)
                 if redirect_to and method == "GET" and response.is_redirect:
@@ -117,6 +118,13 @@ class ProviderHTTP:
             ) from None
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
+            if epmc_search and status == 503:
+                raise ResearchError(
+                    "source_unavailable",
+                    "Europe PMC search returned HTTP 503. No absence can be inferred.",
+                    retryable=True,
+                    correction="Retry Europe PMC later. PubMed is an option for queries without open_access or no_preprints.",
+                ) from None
             code = {
                 401: "source_authentication_failed",
                 403: "source_access_denied",

@@ -202,7 +202,10 @@ async def test_pathway_events_include_subpathways_and_reactions(reactome_http):
     assert result["sections"]["events"]["data"]["hierarchy"] == [PATHWAY, REACTION]
 
 
-async def test_diagram_json_is_geometry_not_a_pathway_record(reactome_http):
+@pytest.mark.parametrize("scoped", [False, True])
+async def test_diagram_json_is_geometry_not_a_pathway_record(reactome_http, monkeypatch, scoped):
+    if scoped:
+        monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     reactome_http["payloads"][f"/download/current/diagram/{PID}.json"] = DIAGRAM
     async with Client(create_server(service=ResearchService())) as client:
         result = (
@@ -216,6 +219,9 @@ async def test_diagram_json_is_geometry_not_a_pathway_record(reactome_http):
             )
         ).structured_content
     assert result["sections"]["reactome"]["data"]["diagram"] == DIAGRAM
+    if scoped:
+        assert result["sections"]["reactome"]["data"]["license"] == "CC-BY-4.0"
+        assert result["sections"]["reactome"]["data"]["attribution"] == "Reactome Pathway Database"
     assert verify_receipt(result)
 
 
@@ -312,6 +318,24 @@ async def test_public_pathway_partial_then_valid_retry_keeps_successful_events(r
     assert fixed["outcome"] == "data" and fixed["sections"]["genes"]["data"]["participants"] == [PARTICIPANT]
     assert verify_receipt(failed) and verify_receipt(fixed)
     assert [r.url.path for r in state["requests"]].count(f"/ContentService/data/participants/{PID}") == 2
+
+
+async def test_scoped_pathway_events_and_membership_strip_extra_fields(reactome_http, monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    state = reactome_http
+    state["payloads"][f"/ContentService/data/pathway/{PID}/containedEvents"] = [
+        {**REACTION, "extra": "fixture-unreviewed"},
+    ]
+    state["payloads"][f"/ContentService/data/participants/{PID}"] = [{**PARTICIPANT, "extra": "fixture-unreviewed"}]
+    service = ResearchService()
+    async with Client(create_server(service=service)) as client:
+        result = (await client.call_tool("get_record", {
+            "entity": "pathway", "id": PID, "sections": ["genes", "events"],
+        })).data
+    assert result["outcome"] == "data"
+    assert result["sections"]["events"]["data"]["records"][0]["stId"] == REACTION["stId"]
+    assert result["sections"]["genes"]["data"]["records"][0]["peDbId"] == PARTICIPANT["peDbId"]
+    assert "fixture-unreviewed" not in str(result) + repr(service.runtime.cache.values)
 
 
 @pytest.mark.parametrize(

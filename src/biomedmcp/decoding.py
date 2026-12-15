@@ -6,6 +6,32 @@ from typing import Any
 from .errors import ResearchError
 
 
+def retained_provider_error(value: Any) -> ResearchError:
+    """Preserve controlled provider classifications without echoing provider text."""
+    codes = {
+        "source_unavailable",
+        "source_rate_limited",
+        "source_authentication_failed",
+        "source_access_denied",
+        "source_not_found",
+        "invalid_source_response",
+        "identity_mismatch",
+        "ambiguous_identity",
+        "source_contract_changed",
+        "source_connection_rejected",
+        "source_response_budget",
+        "source_version_changed",
+        "operation_not_enabled",
+    }
+    code = value.get("code") if isinstance(value, dict) else None
+    known = isinstance(code, str) and code in codes
+    return ResearchError(
+        code if known else "upstream_error",
+        "The source operation failed; no negative evidence can be inferred.",
+        retryable=value.get("retryable") is True if known else True,
+    )
+
+
 def decode_tool_result(result: Any, *, public_operation: str | None = None) -> Any:
     structured = getattr(result, "structured_content", None)
     if structured is not None:
@@ -36,27 +62,7 @@ def decode_tool_result(result: Any, *, public_operation: str | None = None) -> A
             ) from None
         return value  # Scientific failures retain their sections/provenance, also when isError is true.
     if is_error:
-        # Retained provider output is untrusted. Preserve only the controlled
-        # provider-boundary classifications; never echo arbitrary error text.
-        codes = {
-            "source_unavailable",
-            "source_rate_limited",
-            "source_authentication_failed",
-            "source_access_denied",
-            "source_not_found",
-            "invalid_source_response",
-            "identity_mismatch",
-            "ambiguous_identity",
-            "source_contract_changed",
-            "source_connection_rejected",
-            "source_response_budget",
-        }
-        code = value.get("code") if isinstance(value, dict) else None
-        raise ResearchError(
-            code if code in codes else "upstream_error",
-            "The source operation failed; no negative evidence can be inferred.",
-            retryable=value.get("retryable") is True if code in codes else True,
-        ) from None
+        raise retained_provider_error(value) from None
     if value is None:
         raise ResearchError("invalid_source_response", "Expected structured JSON from the source.")
     return value

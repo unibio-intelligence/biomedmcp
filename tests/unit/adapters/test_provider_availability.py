@@ -157,6 +157,26 @@ async def test_fda_404_uses_complete_official_json_export(routes, operation, par
     assert result["source_release"]["records"] == 1
 
 
+@pytest.mark.parametrize("operation,key", [
+    ("get_therapeutic_equivalence", "products"),
+    ("get_patent_info", "patents"),
+    ("get_exclusivity_info", "exclusivity"),
+])
+async def test_public_orange_book_projects_application_facts(routes, monkeypatch, operation, key):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    other = deepcopy(PRODUCT)
+    other["products"][0]["application_type"] = "A"
+    routes["bulk"] = archive([PRODUCT, other], 2)
+    result = await SourceAdapters().call("orange-book", operation, {"application_number": "NDA21462"})
+    assert len(result[key]) == 1 and result["source_release"]["last_updated"] == "2026-10-16"
+    assert result[key][0]["Appl_Type"] == "N" and result[key][0]["Appl_No"] == "021462"
+    assert not any(name.startswith("openfda_") for name in result[key][0])
+    before = len(routes["requests"])
+    with pytest.raises(ResearchError):
+        await SourceAdapters().call("orange-book", operation, {"application_number": "invalid 21462"})
+    assert len(routes["requests"]) == before
+
+
 @pytest.mark.parametrize(
     "records,total",
     [

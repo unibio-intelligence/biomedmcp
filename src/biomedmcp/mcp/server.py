@@ -158,7 +158,7 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
                 )
 
     from ..output_contracts import output_schema
-    from ..public_catalog import DESCRIPTIONS, TITLES, connector_schema, exposed_tools, registered_tools
+    from ..public_catalog import TITLES, connector_schema, exposed_tools, registered_tools, tool_description
     from ..utility_contracts import UTILITY_DESCRIPTIONS, validate_utility
     from .catalog_tool import CatalogTool
 
@@ -234,7 +234,7 @@ def create_server(*, service=None, settings=None, ledger=None, boundary=None, cr
 
     for name in registered_tools():
         description = (
-            DESCRIPTIONS[name] if name in TITLES else utility_descriptions[name] if name == "read_evidence"
+            tool_description(name) if name in TITLES else utility_descriptions[name] if name == "read_evidence"
             else example_description(utility_descriptions[name], name)
         )
         server.add_tool(

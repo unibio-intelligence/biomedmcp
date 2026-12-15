@@ -41,6 +41,17 @@ async def genome(info_type, species="homo_sapiens"):
     )
 
 
+async def test_public_human_assembly_metadata_and_query_limits(genome_http, monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    assert await genome("assembly") == ASSEMBLY
+    assert (await genome("karyotype"))["karyotype"] == ASSEMBLY["karyotype"]
+    for info_type, species in (("assembly", "mus_musculus"), ("species", "homo_sapiens")):
+        with pytest.raises(ResearchError) as error:
+            await genome(info_type, species)
+        assert error.value.code == "operation_not_enabled"
+    assert len(genome_http["requests"]) == 2
+
+
 async def test_karyotype_uses_assembly_and_keeps_context(genome_http):
     result = await genome("karyotype", "mouse")
     assert genome_http["requests"][0].url.path == "/info/assembly/mus_musculus"

@@ -257,6 +257,39 @@ async def test_actual_public_mcp_partial_continuation_cache_and_recovery(ncbi_ht
     assert len(requests) == 4
 
 
+async def test_hosted_orthology_carries_only_qualified_assertions_and_scoped_cursor(ncbi_http, monkeypatch):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    token = "private-provider-token"
+    unqualified = deepcopy(TARGET)
+    unqualified["gene"]["gene_id"] = "999123"
+    unqualified["gene"]["gene_groups"][0]["id"] = "9090"
+
+    def handler(request):
+        assert request.url.params["page_size"] == "25"
+        if "page_token" in request.url.params:
+            assert request.url.params["page_token"] == token
+            return page([TARGET], 2)
+        return page([unqualified], 2, token)
+
+    adapter, requests = ncbi_http(handler)
+    service = ResearchService(adapters=adapter)
+    args = {"source": "ncbi", "operation": "find_orthologs",
+            "params": {key: value for key, value in PARAMS.items() if key != "max_results"}}
+    first = await service.source(**args, scope="a")
+    assert first.outcome == "partial"
+    assert "999123" not in first.model_dump_json() and token not in first.model_dump_json()
+    action, = first.next_actions
+    assert action["arguments"]["params"]["page_token"] != token
+    with pytest.raises(ResearchError) as denied:
+        await service.source(**action["arguments"], scope="b")
+    assert denied.value.code == "invalid_cursor"
+    second = await service.source(**action["arguments"], scope="a")
+    assert second.outcome == "data" and len(requests) == 4
+    record, = second.sections["ncbi"].data["records"]
+    assert record["target_gene_id"] == "234567" and record["group_ids"] == ["100"]
+    assert record["inputs"][1]["locator"] == "/reports/0"
+
+
 async def test_actual_public_mcp_invalid_is_uncached_and_provider_recovery_succeeds(ncbi_http):
     hits = []
 

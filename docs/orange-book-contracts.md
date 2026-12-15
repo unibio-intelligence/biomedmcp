@@ -1,5 +1,11 @@
 # Orange Book data contracts
 
+## Generic-equivalent lookup
+
+Set exactly one nonblank field, `brand_name` or `ingredient`, in
+`search_generic_equivalents`. Omit the other field or set it to `null`.
+For example, use `{"brand_name":"Caduet","limit":5}` to look up Caduet.
+
 ## Orange Book download availability
 
 The U.S. Food and Drug Administration (FDA) media ZIP is the primary Orange Book route. If that route returns HTTP 404, the adapter uses the [official openFDA Orange Book JSON export](https://open.fda.gov/apis/drug/orangebook/download/). Other errors, including access denial and rate limits, remain errors. The JSON route is an independent FDA distribution and exposes its URL, format, last-updated date, product count and downloaded ZIP hash in `source_release`.

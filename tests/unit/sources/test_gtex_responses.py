@@ -447,6 +447,73 @@ async def test_malformed_expression_is_unavailable_and_not_cached_as_absence(
     assert SENTINEL not in json.dumps(failed) + caplog.text + output.out + output.err
 
 
+@pytest.mark.parametrize("requested,canonical", [
+    ("Liver", "Liver"), ("Whole_Blood", "Whole_Blood"), ("Whole Blood", "Whole_Blood"),
+    ("Brain - Cortex", "Brain_Cortex"), ("Skin - Sun Exposed (Lower leg)", "Skin_Sun_Exposed_Lower_leg"),
+    ("Cells - EBV-transformed lymphocytes", "Cells_EBV-transformed_lymphocytes"),
+])
+async def test_public_tissue_uses_catalog_identity(gtex_service, monkeypatch, requested, canonical):
+    from biomedmcp.dispatch import execute
+
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    research, state = gtex_service
+    row = {**expression(), "tissueSiteDetailId": canonical}
+    state["responses"]["/expression/medianGeneExpression"] = page([row], size=10)
+    args = {"entity": "gene", "id": "BRAF", "sections": ["expression"], "sources": ["gtex"],
+            "section_parameters": {"expression": {"tissue_id": requested}}}
+    result = await execute(research, "get_record", args, scope="a")
+    assert result.outcome == "data"
+    assert expression_source_rows(result.sections["expression"].data["data"]) == [row]
+    measurement = next(r for r in state["requests"] if r.url.path.endswith("/medianGeneExpression"))
+    assert measurement.url.params["tissueSiteDetailId"] == canonical
+
+
+def test_tissue_display_names_fold_to_distinct_identifiers():
+    from biomedmcp.native.gtex_tissues import TISSUE_IDS, TISSUES
+
+    assert len(TISSUE_IDS) == len(TISSUES)
+
+
+async def test_public_qtl_tissue_display_name_reaches_provider_as_identifier(gtex_service, monkeypatch):
+    from biomedmcp.dispatch import execute
+    from biomedmcp.errors import ResearchError
+
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    research, state = gtex_service
+    state["responses"]["/association/singleTissueEqtl"] = page([association(tissue="Brain_Cortex")], size=2)
+    args = {"entity": "gene", "id": "BRAF", "sections": ["eqtl"], "sources": ["gtex"], "section_parameters": {
+        "eqtl": {"tissue_id": "Brain - Cortex", "analysis_mode": "gene_associations", "limit": 2}}}
+    result = await execute(research, "get_record", args, scope="a")
+    assert result.sections["eqtl"].outcome == "data"
+    measurement = next(r for r in state["requests"] if r.url.path.endswith("/singleTissueEqtl"))
+    assert measurement.url.params["tissueSiteDetailId"] == "Brain_Cortex"
+    args["section_parameters"]["eqtl"]["tissue_id"] = "Brain Cortx"
+    with pytest.raises(ResearchError) as error:
+        await execute(research, "get_record", args, scope="a")
+    assert error.value.details[0]["path"] == "$.section_parameters.eqtl.tissue_id"
+
+
+async def test_public_tissue_invalid_empty_and_transient_are_distinct(gtex_service, monkeypatch):
+    from biomedmcp.dispatch import execute
+    from biomedmcp.errors import ResearchError
+
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    research, state = gtex_service
+    args = {"entity": "gene", "id": "BRAF", "sections": ["expression"], "sources": ["gtex"],
+            "section_parameters": {"expression": {"tissue_id": "Not_a_GTEx_tissue"}}}
+    with pytest.raises(ResearchError) as error:
+        await execute(research, "get_record", args, scope="a")
+    assert error.value.code == "invalid_tissue_id" and not error.value.retryable and not state["requests"]
+    assert error.value.details[0]["path"] == "$.section_parameters.expression.tissue_id"
+    args["section_parameters"]["expression"]["tissue_id"] = "Liver"
+    state["responses"]["/expression/medianGeneExpression"] = page([], size=10)
+    result = await execute(research, "get_record", args, scope="a")
+    assert result.sections["expression"].outcome == "empty"
+    state["responses"]["/expression/medianGeneExpression"] = lambda r: httpx.Response(503, json={})
+    failed = await execute(research, "get_record", {**args, "freshness": "fresh"}, scope="a")
+    assert failed.sections["expression"].error["retryable"]
+
+
 @pytest.mark.parametrize("failure", ["json", "connect"])
 async def test_decode_and_network_failures_are_sanitized_before_mcp_logging(
     gtex_service, failure, caplog, capsys
@@ -578,6 +645,29 @@ async def test_actual_advanced_mcp_metadata_and_sample_contract(gtex_service, op
     else:
         assert data["data"] == payload["data"] and data["paging_info"] == payload["paging_info"]
         assert data["coverage"]["accessible_window_exhausted"]
+
+
+@pytest.mark.source_permissions
+@pytest.mark.parametrize("info_type,endpoint,payload,field,held", [
+    ("dataset", "/metadata/dataset", [dataset()], "genomeBuild", "subjectCount"),
+    ("tissues", "/dataset/tissueSiteDetail", page([tissue()]), "tissueSiteDetailId", "rnaSeqSampleSummary"),
+])
+async def test_public_metadata_projects_dataset_and_tissue_identifiers(
+    gtex_service, monkeypatch, info_type, endpoint, payload, field, held,
+):
+    monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
+    research, state = gtex_service
+    state["responses"][endpoint] = payload
+    async with Client(create_server(service=research)) as client:
+        result = (await client.call_tool("query_source", {
+            "source": "gtex", "operation": "get_metadata", "params": {"info_type": info_type},
+        })).data
+        denied = (await client.call_tool("query_source", {
+            "source": "gtex", "operation": "get_sample", "params": {"sample_id": "fixture"},
+        }, raise_on_error=False)).structured_content
+    assert result["outcome"] == "data" and result["sections"]["gtex"]["data"]["data"][0][field]
+    assert held not in json.dumps(result) + repr(research.runtime.cache.values)
+    assert denied["error"]["code"] == "operation_not_enabled"
 
 
 @pytest.mark.parametrize("value", [False, [], 123])

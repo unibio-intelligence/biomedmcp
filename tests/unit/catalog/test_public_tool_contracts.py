@@ -103,7 +103,7 @@ async def test_relations_and_section_dependencies_are_discoverable():
         await execute(
             service,
             "query_source",
-            {"source": "uniprot", "operation": "get_entry", "params": {}},
+            {"source": "uniprot", "operation": "query_proteins", "params": {}},
             scope="test",
         )
 

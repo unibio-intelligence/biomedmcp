@@ -46,7 +46,7 @@ UTILITY_MODELS = {"run_batch": BatchRequest, "get_capabilities": CapabilityReque
 UTILITY_DESCRIPTIONS = {
     "get_capabilities": "List tool routes and source configuration. Use diagnose=true for offline qualification and diagnostic metadata.",
     "get_quota": "Show this caller's research allowance and reset times.",
-    "run_batch": "Run one to ten independent reads in parallel. Authenticated hosted calls with a key reserve research quota once and replay the retained result for up to ten minutes. Transport rate limits still apply.",
+    "run_batch": "Run one to ten independent reads in parallel. Argument validation errors reject the batch before provider reads. Identifiers checked at read time such as trial registry IDs, successes and read failures are returned per call, as are source access restrictions in the public research profile. Authenticated hosted calls with a key reserve research quota once and replay the retained result for up to ten minutes. Transport rate limits still apply.",
     "read_evidence": "Read a bounded range of a retained evidence snapshot using an exact URI returned by the service.",
 }
 PROTOCOL_MODELS = {

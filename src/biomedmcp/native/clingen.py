@@ -221,3 +221,49 @@ def linked_data(payload, caid):
             ),
         ],
     }
+
+
+def public_reference(operation, value):
+    from ..public_release import selected_fields
+
+    common = selected_fields(value, ("record_type", "warnings"))
+    if operation == "normalize":
+        allele_fields = ("genomicAlleles", "transcriptAlleles", "aminoAcidAlleles")
+        return {
+            **common,
+            **selected_fields(value, ("canonical_allele_id", "requested_hgvs", "type")),
+            "url": f"https://reg.clinicalgenome.org/allele/{value['canonical_allele_id']}",
+            **{field: [{"hgvs": row["hgvs"]} for row in value[field]] for field in allele_fields if field in value},
+        }
+    if operation == "specifications":
+        return {
+            **common,
+            "requested_gene_symbol": value["requested_gene_symbol"],
+            "url": "https://cspec.clinicalgenome.org/",
+            "records": [{"url": row["@id"]} for row in value["records"]],
+        }
+    if operation == "assertions":
+        return {
+            **common,
+            "record_type": "clingen_expert_assertion_summaries",
+            **selected_fields(value, ("requested_caid", "coverage")),
+            "url": "https://erepo.clinicalgenome.org/",
+            "records": [
+                {
+                    **selected_fields(row, ("caId", "classification", "ep", "uuid", "docVersion",
+                                            "retracted", "retraction_missingness", "source_record_sha256")),
+                    "source_url": row["input_locator"]["source_url"],
+                }
+                for row in value["records"]
+            ],
+        }
+    return {
+        **common,
+        "requested_caid": value["requested_caid"],
+        "url": f"https://reg.clinicalgenome.org/allele/{value['requested_caid']}",
+        "records": [
+            {"link_type": row["link_type"],
+             "entity": selected_fields(row["entity"], ("entType", "entId", "ldhId"))}
+            for row in value["records"]
+        ],
+    }

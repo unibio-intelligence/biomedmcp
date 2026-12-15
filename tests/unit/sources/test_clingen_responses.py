@@ -218,14 +218,17 @@ async def test_conflicting_assertions_versions_and_retractions_remain_independen
         ("linked_data", {"caid": "CA1"}, envelope({"CivicEvidence": [LINK]})),
     ],
 )
+@pytest.mark.parametrize("scoped", [False, True])
 async def test_actual_mcp_advanced_failure_retry_and_cached_provenance(
-    monkeypatch, operation, params, payload
+    monkeypatch, operation, params, payload, scoped
 ):
     from fastmcp import Client
 
     from biomedmcp.mcp.server import create_server
 
     monkeypatch.setenv("UBI_PROFILE", "local")
+    if scoped:
+        monkeypatch.setenv("UBI_RELEASE_PROFILE", "public-research-v1")
     http = HTTP({}, payload)
     arguments = {"source": "clingen", "operation": operation, "params": params}
     async with Client(create_server(service=ResearchService(http=http))) as client:
@@ -237,6 +240,10 @@ async def test_actual_mcp_advanced_failure_retry_and_cached_provenance(
     assert failed["sections"]["clingen"]["evidence_ids"] == [] and failed["provenance"] == []
     assert good["outcome"] == "data"
     assert good["sections"]["clingen"]["data"]["record_type"].startswith("clingen_")
+    if scoped and operation == "assertions":
+        summary = good["sections"]["clingen"]["data"]["records"][0]
+        assert summary["classification"] == ASSERTION["classification"]
+        assert "provider_record" not in summary and summary["source_record_sha256"]
     first, repeated = good["provenance"][0], cached["provenance"][0]
     assert first["evidence_id"] == repeated["evidence_id"]
     assert first["source_version"] is None and repeated["cached"]

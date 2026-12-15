@@ -18,6 +18,16 @@ An admitted snapshot has a 600-second lifetime. Each stored snapshot is at most 
 
 The hosted evidence store admits up to 128 snapshots across replicas and up to 16 per signed-in account or anonymous network. Admitted snapshots retain their ten-minute leases. At capacity, new recovery requests return `snapshot_status: unavailable` with `reason: snapshot_storage_capacity` alongside the scientific result. Use the dossier's available section actions or repeat the dossier if its snapshot could not be stored. Hosted retention requires a dedicated Redis-compatible store with `noeviction`. Local CLI state uses separate byte budgets for snapshots and ordinary cached state.
 
+A capacity-limited mouse gene record can report a terminal snapshot and still
+offer a transcript continuation. When the record includes
+`recovery.transcript_followup`, execute its emitted `get_record` action from
+`next_actions` with the same mouse Entrez ID, taxon, source, and cursor.
+The continuation reads only the omitted MyGene transcript IDs and reports the
+exact range and whether the array is exhausted. The cursor binds the original
+transcript order and observed record version. If the source changes,
+`source_version_changed` supplies a fresh record action. GTEx transcript and
+expression sections are scoped to human genes.
+
 Each resource response is at most 65,536 UTF-8 JSON bytes, with at most 25 object fields, 100 array items or 4,000 Unicode characters per range. Large array items reduce the returned range to stay within the byte budget. Follow the returned `next_uri` to advance. A pointer must fit 1,024 UTF-8 bytes. Longer field labels are shortened in child metadata and have no executable child URI.
 Configured secrets and credential fields are redacted; unsafe dedicated link fields are disabled. Sanitization is disclosed through `redacted`. If sanitization changes an omitted range's type or total, no recovery URI is advertised for that range; `recovery_status` explains it. If a snapshot cannot be stored, the results you already have are unaffected and `snapshot_status: unavailable` gives the reason. A missing snapshot does not mean the data does not exist.
 

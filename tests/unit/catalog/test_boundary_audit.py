@@ -78,7 +78,7 @@ async def test_antibody_current_hold_cannot_be_overridden_by_legacy_flag(monkeyp
     monkeypatch.setenv("UBI_LICENSED_SOURCES", "antibody-registry")
     monkeypatch.setattr(source_licensing, "operation_allowed", lambda *args: False)
     with patch.object(transport, "AsyncClient") as wire:
-        with pytest.raises(ToolError, match="source_license_unreleased"):
+        with pytest.raises(ToolError, match="operation_not_enabled"):
             await UnifiedAntibodyTools().query_antibody("details", "AB_1")
         wire.assert_not_called()
 
@@ -185,7 +185,7 @@ def test_antibody_wire_gate_uses_shipped_policy_without_legacy_flag(monkeypatch)
 def test_antibody_wire_gate_rejects_current_hold_even_with_legacy_flag(monkeypatch):
     monkeypatch.setenv("UBI_LICENSED_SOURCES", "antibody-registry")
     monkeypatch.setattr(source_licensing, "operation_allowed", lambda *args: False)
-    with pytest.raises(ResearchError, match="reviewed data projection"):
+    with pytest.raises(ResearchError, match="not enabled"):
         transport.validate_url("https://www.antibodyregistry.org/api/antibodies/1")
 
 

@@ -27,8 +27,8 @@ async def test_dossier_with_snapshot_capacity_failure_preserves_scientific_secti
 
 @pytest.mark.source_permissions
 @pytest.mark.parametrize("workflow,focus,acquired,limits", [
-    ("drug_review", "atorvastatin", {"label", "regulatory", "approvals"},
-     ["safety", "shortage", "related_trials"]),
+    ("drug_review", "atorvastatin", {"label", "regulatory", "shortage", "approvals"},
+     ["safety", "related_trials"]),
     ("variant_dossier", "rs7412", {"clinvar"}, ["population", "civic", "related_articles"]),
 ])
 async def test_scoped_dossiers_report_omitted_defaults_as_coverage(monkeypatch, workflow, focus, acquired, limits):
