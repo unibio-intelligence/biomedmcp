@@ -3,7 +3,7 @@
   "name": "io.github.unibio-intelligence/biomedmcp",
   "title": "biomedmcp",
   "description": "Integrated public biomedical research with cited, bounded evidence.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "remotes": [
     {
       "type": "streamable-http",
@@ -43,7 +43,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/unibio-intelligence/biomedmcp:0.3.1",
+      "identifier": "ghcr.io/unibio-intelligence/biomedmcp:0.3.2",
       "transport": {
         "type": "stdio"
       },
