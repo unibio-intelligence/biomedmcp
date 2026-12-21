@@ -38,7 +38,7 @@
     },
     "CHANGELOG.md": {
       "executable": false,
-      "sha256": "7e3d320e066bc2366ac7b026bed444ff4da93911465a2e23e6f74ead13f1c75e"
+      "sha256": "d29e1148f6f854202a3e7a88b4465cd1142be0144791da5181968afd3fee8bc2"
     },
     "CONTRIBUTING.md": {
       "executable": false,
@@ -58,7 +58,7 @@
     },
     "README.md": {
       "executable": false,
-      "sha256": "496ef69dc3e4979cf88714d3dab0b700ff6b7da30a5584b6203189b13abf47e3"
+      "sha256": "fbf3dd2c03ded9a75edc4d6e741614bd2fc3bdacaeaee734b4fc34af4839ef30"
     },
     "docs/adapter-catalog.json": {
       "executable": false,
@@ -74,7 +74,7 @@
     },
     "docs/capability-readiness.json": {
       "executable": false,
-      "sha256": "5d680777a0418b98ee81a890c2bbefd4b3df69e64184ff8571732aa4fa91058f"
+      "sha256": "e58b3d0f0a31411e82351744cfb75898e1e183db95118288f81cff8aa5e7d1ff"
     },
     "docs/civic-responses.md": {
       "executable": false,
@@ -90,7 +90,7 @@
     },
     "docs/connect.md": {
       "executable": false,
-      "sha256": "c46552a3ec2295061fb4adc107b2fdffadbecabf9d6054fac19de18cd7e9883d"
+      "sha256": "d58e0f9810589dea76d5dc527b179e3e7ba6ab86353a54137789c19ba83c38c3"
     },
     "docs/development/ci-governance.md": {
       "executable": false,
@@ -202,7 +202,7 @@
     },
     "docs/python-dependency-inventory.json": {
       "executable": false,
-      "sha256": "f547b7a9082e22c166f0133da13cf5db8ab1814109b9393ac24f307f6173553b"
+      "sha256": "6f2b7e5a56ce2ce530bc9c0f9a2084f5b43871288184682187ab31e23c90a820"
     },
     "docs/qtl-records.md": {
       "executable": false,
@@ -258,7 +258,7 @@
     },
     "pyproject.toml": {
       "executable": false,
-      "sha256": "b24a683e659cf94c02ca0ec9399f05652abfb3afb3e8d692265496a55cae39e3"
+      "sha256": "e7a39227724f0fe8e8fde41f2e395ab339e922fbfd6a389039e4f47ec28bfaa9"
     },
     "scripts/adapter-catalog.py": {
       "executable": true,
@@ -382,7 +382,7 @@
     },
     "server.json": {
       "executable": false,
-      "sha256": "b4b1395e19eea59829b1b01330c7459e71d031a9fdbb3108a23a26bb36c2d8de"
+      "sha256": "70a5cd170663b4cf3dddc84fa00c4a82efe11827fa5bd35f2359536a5820d275"
     },
     "servers/python/antibody-registry/README.md": {
       "executable": false,
@@ -758,7 +758,7 @@
     },
     "src/biomedmcp/__init__.py": {
       "executable": false,
-      "sha256": "49d291d608c385593a51189fccdcd5b3a3bd698b1da34337533ed48458feb43a"
+      "sha256": "2375e919b8048c0f3ab56bcc4dde891a11f20027ad4d8d3a305cd10488ad6d96"
     },
     "src/biomedmcp/adapters.py": {
       "executable": false,
@@ -1098,7 +1098,7 @@
     },
     "src/biomedmcp/offline-qualification.json": {
       "executable": false,
-      "sha256": "19af20368484799e9c03b063dc845290a36a5d9d503b7785e33afead994e9c2a"
+      "sha256": "dd139d297294651c532f0a8d81b9ca11fa12ab83372a1f7666b88c87e23f02c4"
     },
     "src/biomedmcp/output_contracts.py": {
       "executable": false,
@@ -1414,7 +1414,7 @@
     },
     "tests/tooling/test_registry_distribution.py": {
       "executable": false,
-      "sha256": "a975ce6840f42a50389be1df45af8a8e77a9c2b80923d81f92187fe270ad7c07"
+      "sha256": "2ff539a251b4839249f026c534cbdf1f897ae98b5c5ce3e4df00e8676403721b"
     },
     "tests/tooling/test_registry_image.py": {
       "executable": false,
@@ -2034,10 +2034,10 @@
     },
     "uv.lock": {
       "executable": false,
-      "sha256": "b986ed1b674aa78347294cd7aeb2b1d9764179ccb0c31c890d43c59ad60821f0"
+      "sha256": "b2e585d3bdf9d16f51b67fc5692cb3e1fd9572738a5a1a15c45107e89610d547"
     }
   },
   "format": 1,
   "publication_ready": true,
-  "tree_sha256": "4ffa895a9785866f82f941262cf57596b77b19bb380cc9710f11972668516b2c"
+  "tree_sha256": "a9781f395ec51200333a49032606c9ae4e3eb333612527eb5abcbd8916bf82e6"
 }

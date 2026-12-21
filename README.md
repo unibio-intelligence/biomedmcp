@@ -74,13 +74,13 @@ The versioned image is published to GitHub Container Registry for Linux AMD64.
 Start a local HTTP server with Docker:
 
 ```sh
-docker run --rm --platform linux/amd64 -p 127.0.0.1:8000:8000 ghcr.io/unibio-intelligence/biomedmcp:0.3.1
+docker run --rm --platform linux/amd64 -p 127.0.0.1:8000:8000 ghcr.io/unibio-intelligence/biomedmcp:0.3.2
 ```
 
 For an MCP client that starts its server over stdio:
 
 ```sh
-docker run --rm -i --platform linux/amd64 --no-healthcheck ghcr.io/unibio-intelligence/biomedmcp:0.3.1 biomedmcp-server --transport stdio
+docker run --rm -i --platform linux/amd64 --no-healthcheck ghcr.io/unibio-intelligence/biomedmcp:0.3.2 biomedmcp-server --transport stdio
 ```
 
 Use `http://127.0.0.1:8000/mcp`, or configure a stdio client using the

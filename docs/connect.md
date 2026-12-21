@@ -57,13 +57,13 @@ can use `uvx --from biomedmcp==0.3.1 biomedmcp mcp --transport stdio`.
 A stdio client can run the versioned container:
 
 ```sh
-docker run --rm -i --no-healthcheck ghcr.io/unibio-intelligence/biomedmcp:0.3.1 biomedmcp-server --transport stdio
+docker run --rm -i --no-healthcheck ghcr.io/unibio-intelligence/biomedmcp:0.3.2 biomedmcp-server --transport stdio
 ```
 
 For local HTTP, publish port 8000 on loopback only:
 
 ```sh
-docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/unibio-intelligence/biomedmcp:0.3.1
+docker run --rm -p 127.0.0.1:8000:8000 ghcr.io/unibio-intelligence/biomedmcp:0.3.2
 ```
 
 ## Use the CLI with a server

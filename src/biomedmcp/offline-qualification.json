@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "implementation": "biomedmcp/0.3.1",
-  "qualified_at": "2026-12-20T14:02:11.665463+00:00",
-  "junit_sha256": "3330ed617a08cad134763e6dba4e368d17bbfd542d19da782fc1be5f54713e8a",
-  "core_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+  "implementation": "biomedmcp/0.3.2",
+  "qualified_at": "2026-12-21T15:02:21.513706+00:00",
+  "junit_sha256": "07876cf5a1845b3b29bffaa61b142f613b6a786188a446c43a3f51943b79f950",
+  "core_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
   "dependencies": {
     "fastmcp": "4.1.2",
     "pydantic": "2.13.5",
@@ -13,7 +13,7 @@
   "sources": {
     "alphamissense": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 55,
       "evidence": [
@@ -67,7 +67,7 @@
     },
     "civic": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 97,
       "evidence": [
@@ -79,7 +79,7 @@
     },
     "clingen": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 115,
       "evidence": [
@@ -109,7 +109,7 @@
     },
     "complexportal": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 87,
       "evidence": [
@@ -161,7 +161,7 @@
     },
     "europepmc": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 129,
       "evidence": [
@@ -179,7 +179,7 @@
     },
     "eve": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 31,
       "evidence": [
@@ -191,7 +191,7 @@
     },
     "gencc": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 58,
       "evidence": [
@@ -203,7 +203,7 @@
     },
     "gnomad": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 130,
       "evidence": [
@@ -239,7 +239,7 @@
     },
     "gwas": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 108,
       "evidence": [
@@ -251,7 +251,7 @@
     },
     "interpro": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 102,
       "evidence": [
@@ -263,7 +263,7 @@
     },
     "monarch": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 19,
       "evidence": [
@@ -319,7 +319,7 @@
     },
     "myvariant": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 118,
       "evidence": [
@@ -349,7 +349,7 @@
     },
     "ols": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 107,
       "evidence": [
@@ -373,7 +373,7 @@
     },
     "openalex": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 25,
       "evidence": [
@@ -449,7 +449,7 @@
     },
     "pmc": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 53,
       "evidence": [
@@ -493,7 +493,7 @@
     },
     "string": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Native provider response contracts; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 80,
       "evidence": [
@@ -505,7 +505,7 @@
     },
     "study": {
       "kind": "endpoint_contract",
-      "implementation_sha256": "9a3785800c50decd9999bec679ee17e71f18b120d72d87eec54a1f20d1e0c421",
+      "implementation_sha256": "510e9680de42527e1029d243194a247f7948773da5f761ab3d68ef44af2e05ae",
       "scope": "Checksummed public study fixtures; selected response/identity fixtures (not exhaustive provider qualification)",
       "test_count": 337,
       "evidence": [
@@ -628,7 +628,7 @@
     "tests/tooling/test_governance.py": "079df231bd945a4cb5f25d2c88d1a5b07fca21c10b9bc08d567879f8a12ae555",
     "tests/tooling/test_live_canary.py": "efa6ef9514ecc65a001e7cb4ffd2375c6c0e8cf28c890b0f604bd8033b92faa8",
     "tests/tooling/test_public_links.py": "404938c43c4c2d9ffbe83abe8f4702efbc07fe1686714138387f76fcaf9c1e9e",
-    "tests/tooling/test_registry_distribution.py": "a975ce6840f42a50389be1df45af8a8e77a9c2b80923d81f92187fe270ad7c07",
+    "tests/tooling/test_registry_distribution.py": "2ff539a251b4839249f026c534cbdf1f897ae98b5c5ce3e4df00e8676403721b",
     "tests/tooling/test_registry_image.py": "74246d75e6a01c063248087b9afdcd8cf00b77314eae900b6f434d7d0b798cdb",
     "tests/tooling/test_release_artifacts.py": "5267019395625d1406616ff707d8b7269e54702988d7026e8b3322643c9fae5b",
     "tests/tooling/test_security_dependencies.py": "89719e408e66cbb5d746ed700f5b93572b228eb0144d56729eddc8c38ee51405",

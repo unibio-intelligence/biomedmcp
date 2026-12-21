@@ -33,16 +33,19 @@ def test_mcp_mode_preserves_stdio_and_local_http_loopback(monkeypatch):
     service.run.assert_called_once_with(transport="stdio")
 
 
-def test_package_ownership_metadata_and_version_match():
+def test_registry_metadata_matches_source_and_install_docs():
     import tomllib
     document = json.loads((ROOT / "server.json").read_text())
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert document["version"] == project["version"]
-    assert "mcp-name: " + document["name"] in (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text()
+    assert "mcp-name: " + document["name"] in readme
     assert "io.modelcontextprotocol.server.name=\"" + document["name"] + "\"" in (ROOT / "Dockerfile").read_text()
-    assert {p["registryType"] for p in document["packages"]} == {"pypi", "oci"}
-    assert document["packages"][0]["version"] == project["version"]
-    assert document["packages"][1]["identifier"].endswith(":" + project["version"])
+    packages = {package["registryType"]: package for package in document["packages"]}
+    assert set(packages) == {"pypi", "oci"}
+    assert packages["pypi"]["identifier"] == project["name"]
+    assert f'python -m pip install {project["name"]}=={packages["pypi"]["version"]}' in readme.splitlines()
+    assert packages["oci"]["identifier"].endswith(":" + project["version"])
 
 
 def test_front_page_examples_use_the_research_notebook_theme():

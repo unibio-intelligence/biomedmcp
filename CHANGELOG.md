@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.3.2
+
+- Update the public Docker runtime to Alpine 3.25 and include upstream CPython maintenance fixes. Verify the exact platform manifest during image publication.
+- The PyPI installation remains at 0.3.1.
+
 ## 0.3.1
 
 - Report partial, truncated search coverage when a provider indicates more records than it makes accessible. Keep evidence references bounded across continuation pages.
