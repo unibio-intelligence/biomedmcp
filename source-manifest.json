@@ -26,7 +26,7 @@
     },
     ".github/workflows/registries.yml": {
       "executable": false,
-      "sha256": "56037912b346b54fdf4a7c0c532b01e4b684fd2187e3053078a375fff68a5b43"
+      "sha256": "acc1e3c5c06f9de4599ec6ddeed9d8f58d4a1e54bbeeec9353b8d6881abf1330"
     },
     ".github/workflows/release.yml": {
       "executable": false,
@@ -46,7 +46,7 @@
     },
     "Dockerfile": {
       "executable": false,
-      "sha256": "28880751e6f3883e74949cf925c59fd93f1b06251b904f18f469b200fef5e9f1"
+      "sha256": "33fc33064f4c31f7b41b7fde41cc5ba46a908c0f5015cfc9df48c47338d52dc9"
     },
     "LICENSE": {
       "executable": false,
@@ -114,7 +114,7 @@
     },
     "docs/development/security-scanning.md": {
       "executable": false,
-      "sha256": "36ccc2c366cac0f986a8adb6b22ab31ec59dda8a2fad41494256778f999847cb"
+      "sha256": "257b83190df0f3c59dd4dde719b798ba8cac786cc6b5cc02404b5f1e459c7f5c"
     },
     "docs/development/study-algorithm-benchmark.md": {
       "executable": false,
@@ -296,6 +296,18 @@
       "executable": true,
       "sha256": "5820913000e04fef5ce34225cd43359791840441f39c135bb534d2d859f5e886"
     },
+    "scripts/cpython-stdlib/apply.sh": {
+      "executable": false,
+      "sha256": "98f2ce686e864fe1bdc47594d01b98be5b99dd1ff62e29e3d989d6d4e6442245"
+    },
+    "scripts/cpython-stdlib/cpython-http-response.patch": {
+      "executable": false,
+      "sha256": "0720fa05b3802c294422eeb3cf4f0d4c33f3bd87de8a807fa59b4eee1d56505a"
+    },
+    "scripts/cpython-stdlib/cpython-tls-hostname.patch": {
+      "executable": false,
+      "sha256": "34f77263005d7204e53196971f911d804e55b1310cae03b9dce0990e33984197"
+    },
     "scripts/docker-test-lifecycle.sh": {
       "executable": false,
       "sha256": "2a8b769711ea34dff3973fc43bc0d76c135dae4a20bb62fddb194375483aee9b"
@@ -343,6 +355,10 @@
     "scripts/regenerate-governance.py": {
       "executable": true,
       "sha256": "18e411ec8012dcfab0e872b4e1bd6a326cfa7b0667eb59cd5ac0aee45870f429"
+    },
+    "scripts/registry-image.py": {
+      "executable": true,
+      "sha256": "f25e66816baae96bbf8fe6a65c3ed3af661b920a7985bb263d8df15a4a2d53c3"
     },
     "scripts/release-artifacts.py": {
       "executable": true,
@@ -1082,7 +1098,7 @@
     },
     "src/biomedmcp/offline-qualification.json": {
       "executable": false,
-      "sha256": "9cf4faf11eeb2a3952448c5713d8557aa0ee38a5977af1ff61d4dc897b57b1f9"
+      "sha256": "19af20368484799e9c03b063dc845290a36a5d9d503b7785e33afead994e9c2a"
     },
     "src/biomedmcp/output_contracts.py": {
       "executable": false,
@@ -1399,6 +1415,10 @@
     "tests/tooling/test_registry_distribution.py": {
       "executable": false,
       "sha256": "a975ce6840f42a50389be1df45af8a8e77a9c2b80923d81f92187fe270ad7c07"
+    },
+    "tests/tooling/test_registry_image.py": {
+      "executable": false,
+      "sha256": "74246d75e6a01c063248087b9afdcd8cf00b77314eae900b6f434d7d0b798cdb"
     },
     "tests/tooling/test_release_artifacts.py": {
       "executable": false,
@@ -2019,5 +2039,5 @@
   },
   "format": 1,
   "publication_ready": true,
-  "tree_sha256": "9030ba0e3531c4be6ba6adb18b966ec36463f53236fc7e0efd25d7be25087b17"
+  "tree_sha256": "4ffa895a9785866f82f941262cf57596b77b19bb380cc9710f11972668516b2c"
 }

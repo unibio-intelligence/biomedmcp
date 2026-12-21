@@ -77,15 +77,48 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
         with:
           packages-dir: dist/
+      - name: Build and scan the versioned OCI image
+        if: inputs.container
+        run: |
+          set -euo pipefail
+          builder="biomed-registry-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          candidate="biomedmcp-registry-candidate:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker buildx create --name "$builder" --driver docker-container \
+            --driver-opt image=moby/buildkit@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
+          trap 'docker buildx rm "$builder" >/dev/null; docker image rm "$candidate" >/dev/null 2>&1 || true' EXIT
+          docker buildx build --builder "$builder" --platform linux/amd64 --target runtime --provenance mode=min \
+            --label "org.opencontainers.image.version=$RELEASE_VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$candidate" --output "type=oci,dest=$RUNNER_TEMP/biomedmcp-oci.tar" .
+          docker load --input "$RUNNER_TEMP/biomedmcp-oci.tar"
+          TMPDIR="$RUNNER_TEMP" python scripts/scan-security.py --image "$candidate" \
+            --output "$RUNNER_TEMP/registry-image-security"
+          python scripts/registry-image.py "$RUNNER_TEMP/biomedmcp-oci.tar" \
+            "$RUNNER_TEMP/registry-image-security/security-receipt.json" \
+            --revision "$GITHUB_SHA" --version "$RELEASE_VERSION" \
+            > "$RUNNER_TEMP/registry-image-security/qualification.json"
+      - name: Retain container registry security evidence
+        if: always() && inputs.container
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registry-image-security-evidence
+          path: ${{ runner.temp }}/registry-image-security
+          if-no-files-found: ignore
       - name: Authenticate to the container registry
         if: inputs.container
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Publish a new versioned Linux AMD64 image
+      - name: Publish the exact scanned OCI image
         if: inputs.container
         run: |
           set -euo pipefail
+          curl --fail --location --silent --show-error \
+            https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_amd64.tar.gz \
+            --output "$RUNNER_TEMP/oras.tar.gz"
+          echo "6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64  $RUNNER_TEMP/oras.tar.gz" | sha256sum --check
+          tar xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP" oras
+          digest=$(jq -er '.oci_index_digest' "$RUNNER_TEMP/registry-image-security/qualification.json")
           if docker manifest inspect "$IMAGE:$RELEASE_VERSION" > "$RUNNER_TEMP/prior-image.json" 2> "$RUNNER_TEMP/prior-image-error.txt"; then
             echo "Version tag already exists. Verify its digest and rerun with container publishing disabled; never overwrite a released version." >&2
             exit 1
@@ -93,10 +126,9 @@ jobs:
             cat "$RUNNER_TEMP/prior-image-error.txt" >&2
             exit 1
           fi
-          docker buildx build --platform linux/amd64 --target runtime \
-            --label "org.opencontainers.image.version=$RELEASE_VERSION" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE:$RELEASE_VERSION" --push .
+          "$RUNNER_TEMP/oras" cp --from-oci-layout "$RUNNER_TEMP/biomedmcp-oci.tar@$digest" "$IMAGE:$RELEASE_VERSION"
+          published=$("$RUNNER_TEMP/oras" manifest fetch --descriptor "$IMAGE:$RELEASE_VERSION" | jq -er '.digest')
+          test "$published" = "$digest"
       - name: Download the pinned MCP publisher
         if: inputs.mcp
         run: |
