@@ -1,6 +1,6 @@
 [project]
 name = "biomedmcp"
-version = "0.3.1"
+version = "0.3.2"
 description = "biomedmcp biomedical research MCP and CLI"
 readme = "README.md"
 authors = [{name = "UniBio Intelligence"}]
