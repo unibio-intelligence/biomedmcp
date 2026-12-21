@@ -1,23 +1,34 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
-FROM python:3.13.18-alpine3.23@sha256:e4aeaca9081549f19bd5bc8605ed5ab257ba34f97e0471f8e09161f45b4b08b8 AS base
-# sqlite-libs comes from Alpine edge until Alpine 3.23 ships a patched release.
-RUN apk add --no-cache busybox=1.37.0-r31 busybox-binsh=1.37.0-r31 ssl_client=1.37.0-r31 \
-        zlib=1.4-r0 musl=1.2.5-r24 musl-utils=1.2.5-r24 \
-        libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
+FROM python:3.14.11-alpine3.25@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193 AS python-upstream
+
+FROM python-upstream AS cpython-stdlib-patch
+RUN apk add --no-cache patch=2.8.1-r0
+COPY scripts/cpython-stdlib/ /tmp/cpython-stdlib/
+RUN --network=none sh /tmp/cpython-stdlib/apply.sh
+
+FROM python-upstream AS base
+COPY --from=cpython-stdlib-patch /usr/local/lib/python3.14/http/client.py /usr/local/lib/python3.14/http/client.py
+COPY --from=cpython-stdlib-patch /usr/local/lib/python3.14/ssl.py /usr/local/lib/python3.14/ssl.py
+# Keep the reviewed SQLite library until Alpine 3.25 offers the same release.
+RUN rm -f /usr/local/lib/python3.14/http/__pycache__/client.*.pyc /usr/local/lib/python3.14/__pycache__/ssl.*.pyc \
+    && apk add --no-cache busybox=1.38.0-r13 busybox-binsh=1.38.0-r13 ssl_client=1.38.0-r13 \
     && apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main sqlite-libs=3.55.0-r0
-COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
-ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
+
+FROM base AS dependencies
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
 COPY pyproject.toml uv.lock ./
 COPY LICENSE NOTICE.md README.md ./
 COPY src ./src
 COPY servers ./servers
-RUN uv sync --frozen --no-dev
-ENV PATH="/app/.venv/bin:$PATH"
+RUN uv sync --frozen --no-dev \
+    && uv --offline --no-cache pip check --python /app/.venv/bin/python
 
-FROM base AS test
-RUN apk add --no-cache bash=5.3.3-r1 git=2.52.1-r0 procps-ng=4.0.5-r0
+FROM dependencies AS test
+RUN apk add --no-cache bash=5.3.9-r2 git=2.56.1-r0 procps-ng=4.0.7-r2
 COPY tests ./tests
 COPY scripts ./scripts
 COPY docs ./docs
@@ -28,6 +39,7 @@ RUN uv sync --frozen --group dev
 CMD ["uv", "run", "--frozen", "--no-sync", "pytest", "tests", "-q"]
 
 FROM base AS runtime
+COPY --from=dependencies /app /app
 LABEL org.opencontainers.image.source="https://github.com/unibio-intelligence/biomedmcp" \
       org.opencontainers.image.licenses="Apache-2.0" \
       io.modelcontextprotocol.server.name="io.github.unibio-intelligence/biomedmcp"

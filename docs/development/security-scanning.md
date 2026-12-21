@@ -90,20 +90,14 @@ exhaustive native-library detection, source-code security or provider readiness.
 
 
 Both public and hosted Dockerfiles use the same digest-pinned official Python
-3.13.18 Alpine 3.23 base, with `sqlite-libs` 3.55.0-r0 from Alpine edge until
-Alpine 3.23 ships a patched SQLite. Edge keeps only its latest build, so a later
-rebuild may need that pin updated. On 2026-12-10, the Alpine `v3.23/main` index
-listed `sqlite-libs` 3.53.4-r0 and `edge/main` listed 3.55.0-r0. The updated pin
-retires the temporary CVE-2026-119586 exception for the prior SQLite version.
-Its musl C library differs from the prior slim Trixie
-base, so scientific numerical/reference tests, transport, public Redis and
-reviewed hosted-auth contracts must qualify the built images. Zlib is pinned to
-Alpine's patched `1.4-r0` package; test-only Git and procps-ng are pinned
-separately. They are not installed in the runtime stage. Non-root UID 10001,
-health checks, entry points, frozen Python dependencies and source restrictions
-remain explicit in both Dockerfiles.
+3.14.11 Alpine 3.25 base. They pin the Alpine BusyBox package family to
+`1.38.0-r13`, which is published for amd64 and arm64. They use
+`sqlite-libs` 3.55.0-r0 from Alpine edge until Alpine 3.25 offers that release.
+Edge retains its latest build, so a later rebuild may need a new SQLite pin.
+The test stage installs its own Git and procps-ng packages. Base refreshes
+require scientific reference, transport, public Redis and hosted-auth tests.
 
-The [Python 3.13.18 maintenance release](https://www.python.org/downloads/release/python-31318/)
+The [Python 3.14.11 maintenance release](https://www.python.org/downloads/release/python-31411/)
 describes its upstream security fixes. The Dockerfile digest and installed runtime
 inventory identify the selected image bytes. Base refreshes require complete deterministic,
 exported-container and reviewed hosted-auth qualification plus fresh exact-image
